@@ -70,14 +70,14 @@ export function KilnWeek({ stage }: { stage: Stage }) {
     qc.invalidateQueries({ queryKey: ["ledgers"] });
   };
 
-  async function insertEntry(p: { party_id: string; count: number; quality_id: string | null; source_party_id?: string | null; entry_date: string; notes?: string | null; raw_type?: RawType; from_store?: boolean; gair_id?: string | null }) {
+  async function insertEntry(p: { party_id: string | null; count: number; quality_id: string | null; source_party_id?: string | null; entry_date: string; notes?: string | null; raw_type?: RawType; from_store?: boolean; gair_id?: string | null }) {
     // Week and season are filled in by the database from the date.
     const { error } = await supabase.from("kiln_entries").insert({ stage, created_by: await myId(), ...p });
     if (error) { toast.error(error.message); return false; }
     refresh();
     return true;
   }
-  async function updateEntry(id: string, patch: Partial<Pick<Entry, "count" | "deleted_at" | "entry_date" | "quality_id" | "source_party_id" | "notes" | "raw_type" | "from_store" | "gair_id">>) {
+  async function updateEntry(id: string, patch: Partial<Pick<Entry, "count" | "deleted_at" | "entry_date" | "quality_id" | "source_party_id" | "notes" | "raw_type" | "from_store" | "gair_id" | "party_id">>) {
     const { error } = await supabase.from("kiln_entries").update(patch).eq("id", id);
     if (error) toast.error(error.message);
     refresh();
@@ -118,7 +118,8 @@ export function KilnWeek({ stage }: { stage: Stage }) {
     const pr = ratesFor(w.id);
     return { w, es, bricks: items.reduce((s, i) => s + i.count, 0), earn: amountAtRates(items, pr, "earning"), kh: amountAtRates(items, pr, "kharcha"), hasRate: pr.some((r) => r.kind === "earning") };
   });
-  const weekBricks = totals.reduce((s, r) => s + r.bricks, 0);
+  // All of the week's entries, including nakasi output entered without a worker (e.g. from the Production register).
+  const weekBricks = entries.reduce((s, e) => s + Number(e.count), 0);
   const weekEarn = totals.reduce((s, r) => s + r.earn, 0);
   const made = (madeQ.data ?? []).reduce((s, e) => s + Number(e.confirmed_count ?? 0), 0);
   const sumBy = (f: (e: Entry) => boolean) => entries.filter(f).reduce((s, e) => s + Number(e.count), 0);
@@ -193,7 +194,7 @@ export function KilnWeek({ stage }: { stage: Stage }) {
         </div>
       )}
 
-      {!rows.length && <Empty>{t("addWorkersFirst")} — <Link href={`/people/${stage}`} className="text-primary underline">{t(stage)}</Link></Empty>}
+      {!rows.length && stage === "rehra" && <Empty>{t("addWorkersFirst")} — <Link href={`/people/${stage}`} className="text-primary underline">{t(stage)}</Link></Empty>}
 
       {stage === "nakasi" && rows.length > 0 && (
         <div className="space-y-1">
@@ -239,7 +240,7 @@ export function KilnWeek({ stage }: { stage: Stage }) {
         </div>
       )}
 
-      {rows.length > 0 && (
+      {(rows.length > 0 || stage === "nakasi") && (
         <div className="space-y-1">
           <div className="text-sm font-semibold">{t(stage === "rehra" ? "loadsSheet" : "entries")}</div>
           <Sheet minWidth={stage === "rehra" ? 860 : 700}>
@@ -258,7 +259,12 @@ export function KilnWeek({ stage }: { stage: Stage }) {
                   <td className="rn">{i + 1}</td>
                   <td className="c"><Cell type="date" value={e.entry_date} disabled={readOnly} dim={i > 0 && sorted[i - 1]!.entry_date === e.entry_date}
                     onCommit={(v) => { if (v) { updateEntry(e.id, { entry_date: v }); if (v < start || v > end) nav.go(v); } }} /></td>
-                  <td className="whitespace-nowrap">{pName(e.party_id)}</td>
+                  <td className={stage === "nakasi" ? "c" : "whitespace-nowrap"}>{stage === "nakasi" ? (
+                    <select className="cell" value={e.party_id ?? ""} disabled={readOnly} onChange={(ev) => updateEntry(e.id, { party_id: ev.target.value || null })} aria-label={t("nakasi")}>
+                      <option value="">— {t("noWorker")}</option>
+                      {e.party_id && !activeWorkers.some((w) => w.id === e.party_id) && <option value={e.party_id}>{pName(e.party_id)}</option>}
+                      {activeWorkers.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                    </select>) : pName(e.party_id)}</td>
                   <td className="c"><GairSelect value={e.gair_id ?? ""} gairs={gairs} disabled={readOnly} bad={!e.gair_id} onChange={(v) => updateEntry(e.id, { gair_id: v || null })} /></td>
                   {stage === "rehra" ? (<>
                     <td className="c">
@@ -304,7 +310,7 @@ export function KilnWeek({ stage }: { stage: Stage }) {
   );
 }
 
-type NewKiln = { party_id: string; count: number; quality_id: string | null; source_party_id: string | null; entry_date: string; notes: string | null; raw_type?: RawType; from_store?: boolean; gair_id?: string | null };
+type NewKiln = { party_id: string | null; count: number; quality_id: string | null; source_party_id: string | null; entry_date: string; notes: string | null; raw_type?: RawType; from_store?: boolean; gair_id?: string | null };
 
 /** Rehra "From": a patheer (fresh dry bricks) or the kacha store. */
 function FromSelect({ value, patheers, extra, pName, disabled, onChange }: {
@@ -336,13 +342,14 @@ function KilnNewRow({ stage, n, workers, qualities, patheers, defaultDate, store
   const quality = f.quality || (stage === "nakasi" ? qualities[0]?.id ?? "" : "");
   async function save() {
     const count = parseWhole(f.count);
-    if (!f.party) return void toast.error(t("chooseWorker"));
+    // Nakasi output can be recorded without a worker (the worker is only needed for wages).
+    if (!f.party && stage === "rehra") return void toast.error(t("chooseWorker"));
     if (!count || count <= 0) return void toast.error(t("wholeNumbers"));
     const rehra = stage === "rehra"
       ? { raw_type: f.rawType, from_store: f.source === "store", source_party_id: f.source && f.source !== "store" ? f.source : null, quality_id: null }
       : { source_party_id: null, quality_id: quality || null };
     const gair_id = f.gair || null;
-    if (await onAdd({ party_id: f.party, count, entry_date: date, notes: f.note.trim() || null, gair_id, ...rehra })) {
+    if (await onAdd({ party_id: f.party || null, count, entry_date: date, notes: f.note.trim() || null, gair_id, ...rehra })) {
       setF({ ...f, count: "", note: "" });
     }
   }
@@ -352,7 +359,7 @@ function KilnNewRow({ stage, n, workers, qualities, patheers, defaultDate, store
       <td className="rn">{n}</td>
       <td className="c"><input className="cell" type="date" value={date} onChange={(e) => setF({ ...f, date: e.target.value })} /></td>
       <td className="c"><select className="cell" value={f.party} onChange={(e) => setF({ ...f, party: e.target.value })} aria-label={t(stage)}>
-        <option value="">{t("chooseWorker")}</option>{workers.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+        <option value="">{stage === "nakasi" ? `— ${t("noWorker")}` : t("chooseWorker")}</option>{workers.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select></td>
       <td className="c"><GairSelect value={f.gair} gairs={gairs} auto={autoGair ? `🔥 ${gairName(autoGair)} (${t("autoShort")})` : "—"} onChange={(v) => setF({ ...f, gair: v })} /></td>
       {stage === "rehra" ? (<>
@@ -368,7 +375,7 @@ function KilnNewRow({ stage, n, workers, qualities, patheers, defaultDate, store
       <td className={`c ${overStore ? "warn" : ""}`}><input className={`cell n num ${overStore ? "bad" : ""}`} inputMode="numeric" placeholder="0" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} onKeyDown={enter} aria-label={t("bricks")}
         title={overStore ? `${t("moreThanInStore")}: ${fmt(storeLeft(f.rawType))}` : undefined} /></td>
       <td className="c"><input className="cell" placeholder={t("note")} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} onKeyDown={enter} /></td>
-      <td className="px-1"><Button size="sm" className="h-7" disabled={!f.count || !f.party} onClick={save}>{t("add")}</Button></td>
+      <td className="px-1"><Button size="sm" className="h-7" disabled={!f.count || (stage === "rehra" && !f.party)} onClick={save}>{t("add")}</Button></td>
     </tr>
   );
 }

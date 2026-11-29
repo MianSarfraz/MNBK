@@ -250,6 +250,7 @@ const dict = {
   addBrickType: "Add brick type",
   newBrickTypeName: "New brick type, e.g. Khingar",
   typeCustomer: "Type customer…",
+  noWorker: "no worker",
   fuelShort: "Coal & fuel",
   ratePerUnit: "Rate (per unit)",
   fuelKhatta: "Fuel khatta — coal, wood, boora",

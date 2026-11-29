@@ -32,6 +32,7 @@ const DB: Record<string, Record<string, unknown>[]> = {
   production_entries: [{ ...base, id: "pe1", party_id: P1, season_id: S1, week_id: W1, entry_date: "2026-11-12", estimated_count: 50000, confirmed_count: 48500, confirmed_at: null, notes: null }],
   kiln_entries: [
     { ...base, id: "k1", stage: "nakasi", party_id: N1, season_id: S1, week_id: W1, entry_date: "2026-11-13", quality_id: QA, source_party_id: null, count: 30000, notes: null },
+    { ...base, id: "k3", stage: "nakasi", party_id: null, season_id: S1, week_id: W1, entry_date: "2026-11-14", quality_id: QA, source_party_id: null, count: 4321, notes: "from production register", raw_type: "brick", from_store: false },
     { ...base, id: "k2", stage: "rehra", party_id: R1, season_id: S1, week_id: W1, entry_date: "2026-11-13", quality_id: null, source_party_id: P1, count: 40000, notes: null, raw_type: "brick", from_store: false },
   ],
   salary_months: [{ ...base, id: "sm1", party_id: E1, season_id: S1, entry_date: "2026-11-01", amount: 30000, note: null }],
@@ -357,7 +358,7 @@ describe("rehra khatta", () => {
     expect(screen.getByText("Kiln in / out — week by week")).toBeInTheDocument();
     expect(screen.getByText("This week by rehra")).toBeInTheDocument();
     expect((await screen.findAllByText("40,000")).length).toBeGreaterThan(1);
-    expect((await screen.findAllByText("30,000")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("34,321")).length).toBeGreaterThan(0); // nakasi out incl. an entry with no worker
     // New load from the store
     expect((await screen.findAllByText("🔥 Gair 7")).length).toBeGreaterThan(0); // the open gair (bar + drop-downs)
     expect(screen.getAllByRole("button", { name: "Close gair" }).length).toBe(1);
@@ -490,6 +491,21 @@ describe("vendors list", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(WRITES.some((w) => w.table === "delete_party")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "delete_party")!.payload).toEqual({ _id: "agent-1" });
+    spy.mockRestore();
+  });
+});
+
+describe("nakasi khatta", () => {
+  it("shows entries made without a worker (e.g. from the Production register) and lets you delete them", async () => {
+    WRITES.length = 0;
+    const { spy } = await mount("/nakasi");
+    const qty = await screen.findByDisplayValue("4,321", {}, { timeout: 4000 });
+    const row = qty.closest("tr")!;
+    expect((row.querySelector("select[aria-label='Nakasi']") as HTMLSelectElement).value).toBe(""); // — no worker
+    fireEvent.click(row.querySelector("button")!.closest("td")!.parentElement!.querySelectorAll("button")[row.querySelectorAll("button").length - 1]!);
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+    await waitFor(() => expect(WRITES.some((w) => w.table === "kiln_entries" && w.op === "update")).toBe(true), { timeout: 4000 });
+    expect(WRITES.find((w) => w.table === "kiln_entries")!.payload).toHaveProperty("deleted_at");
     spy.mockRestore();
   });
 });
