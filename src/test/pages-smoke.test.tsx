@@ -463,9 +463,9 @@ describe("fuel khatta", () => {
     fireEvent.change(screen.getAllByLabelText("Agent").at(-1)!, { target: { value: "agent-1" } });
     fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "32.5" } });
     fireEvent.change(screen.getAllByLabelText("Rate (per unit)").at(-1)!, { target: { value: "28000" } });
-    const amt = screen.getAllByLabelText("Material (Rs)").at(-1)!;
+    const amt = screen.getAllByLabelText("Material cost (Rs)").at(-1)!;
     expect(amt).toHaveAttribute("placeholder", "910,000");
-    fireEvent.change(screen.getAllByLabelText("Fare").at(-1)!, { target: { value: "25000" } });
+    fireEvent.change(screen.getAllByLabelText("Freight").at(-1)!, { target: { value: "25000" } });
     expect(screen.getAllByText("935,000").length).toBeGreaterThan(0); // material + fare
     expect(screen.getAllByText("28,769").length).toBeGreaterThan(0); // (910,000 + 25,000) ÷ 32.5 ton
     fireEvent.keyDown(amt, { key: "Enter" });
@@ -532,7 +532,7 @@ describe("vendors pages", () => {
     expect(await screen.findByDisplayValue("Haji Coal", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(await screen.findByDisplayValue("LES-1234")).toBeInTheDocument(); // the coal truck in the Purchases tab
     expect(screen.queryByLabelText("Agent")).toBeNull(); // vendor is fixed on their own page
-    fireEvent.click(screen.getByRole("button", { name: "Bricks sold to them" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bricks sold (set-off)" }));
     await waitFor(() => expect((screen.getAllByLabelText("Brick type").at(-1) as HTMLSelectElement).innerHTML).toContain("Awal"), { timeout: 4000 });
     fireEvent.change(screen.getAllByLabelText("Brick type").at(-1)!, { target: { value: QA } });
     fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "10000" } });
