@@ -58,10 +58,11 @@ const DB: Record<string, Record<string, unknown>[]> = {
   raw_store: [],
   supplier_accounts: [
     { party_id: "agent-1", ref_no: 9, name: "Haji Coal", phone: "0301", notes: null, is_active: true, opening: 50000, purchases: 910000, coal: 910000, wood: 0, boora: 0, other: 0,
-      purchase_count: 1, coal_trucks: 1, payments: 300000, balance: 660000, last_purchase: "2026-11-20", last_payment: "2026-11-21" },
+      purchase_count: 1, coal_trucks: 1, payments: 300000, balance: 660000, last_purchase: "2026-11-20", last_payment: "2026-11-21",
+      fare_on_bill: 0, fare_by_us: 0, bricks_sold: 0, bricks_sold_qty: 0, address: null },
   ],
   purchases: [
-    { ...base, id: "pu1", ref_no: 1, entry_date: "2026-11-20", season_id: S1, supplier_id: "agent-1", material: "coal", truck_no: "LES-1234", quantity: 32.5, unit: "ton", rate: 28000, amount: 910000, reference: null, notes: null },
+    { ...base, id: "pu1", ref_no: 1, entry_date: "2026-11-20", season_id: S1, supplier_id: "agent-1", material: "coal", truck_no: "LES-1234", quantity: 32.5, unit: "ton", rate: 28000, amount: 910000, reference: null, notes: null, fare: 0, fare_by: "agent", fare_handler: null, fare_method: "cash" },
   ],
   gairs: [
     { ...base, id: "g6", number: 6, label: null, started_on: "2026-10-01", closed_on: "2026-11-12", notes: null },
@@ -88,7 +89,7 @@ function builder(table: string) {
   let single = false;
   const b: Record<string, unknown> = {};
   const chain = (fn?: () => void) => () => { fn?.(); return b; };
-  for (const m of ["select", "is", "in", "order", "gte", "lte", "not", "limit", "range", "upsert"]) b[m] = chain();
+  for (const m of ["select", "is", "in", "order", "gte", "lte", "not", "neq", "limit", "range", "upsert"]) b[m] = chain();
   b["insert"] = (payload: unknown) => { WRITES.push({ table, op: "insert", payload }); rows = []; return b; };
   b["update"] = (payload: unknown) => { WRITES.push({ table, op: "update", payload }); return b; };
   b["eq"] = (col: string, val: unknown) => { rows = rows.filter((r) => !(col in r) || r[col] === val); return b; };
@@ -136,6 +137,8 @@ async function viewFor(path: string) {
   if (seg[0] === "sales" && seg[1] === "new") return v(import("@/views/new-sale"));
   if (seg[0] === "sales" && seg[1] === "invoices") return v(import("@/views/sales"));
   if (seg[0] === "sales" && seg[1] === "bill") return v(import("@/views/bill"));
+  if (seg[0] === "vendors" && seg[1]) { nav.params = { id: seg[1] }; const { VendorPage } = await import("@/views/vendors"); return () => <VendorPage />; }
+  if (seg[0] === "vendors") return v(import("@/views/vendors"));
   if (seg[0] === "customers" && seg[1]) { nav.params = { id: seg[1] }; return v(import("@/views/customer")); }
   if (seg[0] === "stock" && seg[1] === "opening") return v(import("@/views/opening-stock"));
   if (seg[0] === "sales" && seg[1]) { nav.params = { id: seg[1] }; return v(import("@/views/invoice")); }
@@ -460,11 +463,14 @@ describe("fuel khatta", () => {
     fireEvent.change(screen.getAllByLabelText("Agent").at(-1)!, { target: { value: "agent-1" } });
     fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "32.5" } });
     fireEvent.change(screen.getAllByLabelText("Rate (per unit)").at(-1)!, { target: { value: "28000" } });
-    const amt = screen.getAllByLabelText("Amount (Rs.)").at(-1)!;
+    const amt = screen.getAllByLabelText("Material (Rs)").at(-1)!;
     expect(amt).toHaveAttribute("placeholder", "910,000");
+    fireEvent.change(screen.getAllByLabelText("Fare").at(-1)!, { target: { value: "25000" } });
+    expect(screen.getAllByText("935,000").length).toBeGreaterThan(0); // material + fare
+    expect(screen.getAllByText("28,769").length).toBeGreaterThan(0); // (910,000 + 25,000) ÷ 32.5 ton
     fireEvent.keyDown(amt, { key: "Enter" });
     await waitFor(() => expect(WRITES.some((w) => w.table === "purchases")).toBe(true), { timeout: 4000 });
-    expect(WRITES.find((w) => w.table === "purchases")!.payload).toMatchObject({ supplier_id: "agent-1", material: "coal", quantity: 32.5, unit: "ton", rate: 28000, amount: 910000 });
+    expect(WRITES.find((w) => w.table === "purchases")!.payload).toMatchObject({ supplier_id: "agent-1", material: "coal", quantity: 32.5, unit: "ton", rate: 28000, amount: 910000, fare: 25000, fare_by: "agent" });
 
     fireEvent.click(screen.getByRole("button", { name: "Payments to agents" }));
     WRITES.length = 0;
@@ -477,8 +483,7 @@ describe("fuel khatta", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Agents & tabs" }));
     expect(screen.getAllByText("660,000").length).toBeGreaterThan(0); // 50,000 + 910,000 − 300,000
-    fireEvent.click(screen.getByRole("button", { name: "tab" }));
-    expect(await screen.findByText(/Haji Coal — tab/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open/ })).toHaveAttribute("href", "/vendors/agent-1");
     spy.mockRestore();
   });
 });
@@ -506,6 +511,36 @@ describe("nakasi khatta", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await waitFor(() => expect(WRITES.some((w) => w.table === "kiln_entries" && w.op === "update")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "kiln_entries")!.payload).toHaveProperty("deleted_at");
+    spy.mockRestore();
+  });
+});
+
+describe("vendors pages", () => {
+  it("lists vendors as cards with what we owe, and deletes one", async () => {
+    WRITES.length = 0;
+    const { spy } = await mount("/vendors");
+    expect(await screen.findByRole("link", { name: "Haji Coal" }, { timeout: 4000 })).toHaveAttribute("href", "/vendors/agent-1");
+    expect(screen.getAllByText("660,000").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Haji Coal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(WRITES.some((w) => w.table === "delete_party")).toBe(true), { timeout: 4000 });
+    spy.mockRestore();
+  });
+  it("one vendor: purchases with fare, payments, and selling bricks to them (set off against what we owe)", async () => {
+    WRITES.length = 0;
+    const { spy } = await mount("/vendors/agent-1");
+    expect(await screen.findByDisplayValue("Haji Coal", {}, { timeout: 4000 })).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("LES-1234")).toBeInTheDocument(); // the coal truck in the Purchases tab
+    expect(screen.queryByLabelText("Agent")).toBeNull(); // vendor is fixed on their own page
+    fireEvent.click(screen.getByRole("button", { name: "Bricks sold to them" }));
+    await waitFor(() => expect((screen.getAllByLabelText("Brick type").at(-1) as HTMLSelectElement).innerHTML).toContain("Awal"), { timeout: 4000 });
+    fireEvent.change(screen.getAllByLabelText("Brick type").at(-1)!, { target: { value: QA } });
+    fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "10000" } });
+    const rate = screen.getAllByLabelText("Rate (/1000 or /load)").at(-1)!;
+    fireEvent.change(rate, { target: { value: "18000" } });
+    fireEvent.keyDown(rate, { key: "Enter" });
+    await waitFor(() => expect(WRITES.some((w) => w.table === "create_sale")).toBe(true), { timeout: 4000 });
+    expect(WRITES.find((w) => w.table === "create_sale")!.payload).toMatchObject({ _customer_id: "agent-1", _items: [{ quality_id: QA, quantity: 10000, rate_per_1000: 18000 }], _paid: 0 });
     spy.mockRestore();
   });
 });

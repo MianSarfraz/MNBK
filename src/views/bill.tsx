@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
 import { billTotals, isLoad, monthStart } from "@/lib/kiln-math";
-import { fetchAll, saleId, today, useCustomerAccounts, useQualities } from "@/lib/data";
+import { fetchAll, saleId, today, useCustomerAccounts, useQualities, useSupplierAccounts } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { BillHeader } from "@/components/BillHeader";
 import { Outstanding } from "@/views/customers";
@@ -66,7 +66,9 @@ export default function BillPage() {
   const to = billTo ?? { name: oneCustomer?.name ?? "", phone: oneCustomer?.phone ?? "", address: oneCustomer?.address ?? "" };
   const received = (sid: string) => (billQ.data?.receipts ?? []).filter((r) => r.sale_id === sid).reduce((s, r) => s + (r.direction === "in" ? 1 : -1) * Number(r.amount), 0);
   const tot = billTotals(sales.map((s) => ({ total: Number(s.total), received: received(s.sale_id!) })));
-  const custName = (id: string | null) => customers.find((c) => c.party_id === id)?.name ?? "—";
+  const vendorsQ = useSupplierAccounts();
+  // Sales can also be to vendors (bricks set off against what we owe them).
+  const custName = (id: string | null) => customers.find((c) => c.party_id === id)?.name ?? (vendorsQ.data ?? []).find((v) => v.party_id === id)?.name ?? "—";
   const typeName = (id: string | null) => (qualities.data ?? []).find((q) => q.id === id)?.name_en ?? "—";
   const bricks = sales.reduce((s, x) => s + Number(x.bricks), 0);
   const loads = sales.reduce((s, x) => s + Number(x.loads ?? 0), 0);

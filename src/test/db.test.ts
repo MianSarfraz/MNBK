@@ -423,3 +423,30 @@ describe("deleting things that had no delete", () => {
     await q(`select public.delete_expense_category($1)`, [c]);
   });
 });
+
+describe("vendors: truck fare and bricks sold to them", () => {
+  const vendor = () => one<{ id: string }>(`select id from parties where kind='vendor' and name='Fare Agent'`).then((r) => r.id);
+  const acct = async () => one(`select purchases, fare_on_bill, fare_by_us, bricks_sold, payments, balance from supplier_accounts where party_id=$1`, [await vendor()]);
+  it("fare on the agent's bill adds to what we owe; fare we pay ourselves is one money-book row instead", async () => {
+    await q(`insert into parties (kind, name, created_by) values ('vendor', 'Fare Agent', $1)`, [U]);
+    await q(`insert into purchases (entry_date, supplier_id, material, truck_no, quantity, unit, rate, amount, fare, fare_by) values
+      ('2026-11-26', $1, 'coal', 'TRK-1', 30, 'ton', 28000, 840000, 25000, 'agent'),
+      ('2026-11-27', $1, 'coal', 'TRK-2', 30, 'ton', 28000, 840000, 22000, 'us')`, [await vendor()]);
+    expect(await acct()).toMatchObject({ purchases: 1680000, fare_on_bill: 25000, fare_by_us: 22000, balance: 1705000 });
+    const fare = await q<{ amount: number; party_id: string | null; category: string }>(`select t.amount, t.party_id, t.category from transactions t join purchases p on p.id = t.purchase_id where p.truck_no='TRK-2' and t.deleted_at is null`);
+    expect(fare).toEqual([{ amount: 22000, party_id: null, category: "truck_fare" }]);
+    // Editing the fare updates that row; switching it to the agent's bill removes the row and moves it onto the tab.
+    await q(`update purchases set fare = 23000 where truck_no='TRK-2'`);
+    expect((await one<{ amount: number }>(`select t.amount from transactions t join purchases p on p.id=t.purchase_id where p.truck_no='TRK-2' and t.deleted_at is null`)).amount).toBe(23000);
+    await q(`update purchases set fare_by = 'agent' where truck_no='TRK-2'`);
+    expect((await one<{ n: number }>(`select count(*)::int n from transactions t join purchases p on p.id=t.purchase_id where p.truck_no='TRK-2' and t.deleted_at is null`)).n).toBe(0);
+    expect(await acct()).toMatchObject({ fare_on_bill: 48000, fare_by_us: 0, balance: 1728000 });
+  });
+  it("bricks sold to a vendor come off what we owe them (stock goes down too)", async () => {
+    const before = (await stock("Awal")).balance;
+    const items = JSON.stringify([{ quality_id: await type("Awal"), quantity: 10000, rate_per_1000: 18000 }]);
+    await q(`select public.create_sale('2026-11-28', $1, null, null, 0, 0, 'set off against coal', $2::jsonb, 0, 'cash', null)`, [await vendor(), items]);
+    expect(await acct()).toMatchObject({ bricks_sold: 180000, balance: 1728000 - 180000 });
+    expect((await stock("Awal")).balance).toBe(before - 10000);
+  });
+});

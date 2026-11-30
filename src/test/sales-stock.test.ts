@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountFor, billTotals, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
+import { amountFor, billTotals, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
 
 describe("sale amounts (Quantity / 1000 × Rate)", () => {
   it("5,000 Awal at Rs 18,000 per 1,000 = Rs 90,000", () => expect(amountFor(5000, 18000)).toBe(90000));
@@ -120,4 +120,12 @@ describe("fuel khatta", () => {
     expect(supplierAccount({ opening: 50000, purchases: 1975000, payments: 1000000 })).toEqual({ balance: 1025000, weOwe: 1025000, advance: 0 });
     expect(supplierAccount({ opening: 0, purchases: 100, payments: 300 })).toEqual({ balance: -200, weOwe: 0, advance: 200 });
   });
+});
+
+describe("vendors: fare and bricks sold", () => {
+  it("owed = opening + material + fare on bill − payments − bricks sold to them", () => {
+    expect(supplierAccount({ opening: 0, purchases: 1680000, fareOnBill: 48000, payments: 0, bricksSold: 180000 }).balance).toBe(1548000);
+  });
+  it("landed cost per ton: (840,000 + 25,000) ÷ 30 = 28,833", () => expect(landedRate(840000, 25000, 30000)).toBe(28833));
+  it("no quantity → no per-unit cost", () => expect(landedRate(100, 0, null)).toBeNull());
 });

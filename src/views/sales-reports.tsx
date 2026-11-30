@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT, type Key } from "@/lib/i18n";
 import { addDays, isLoad, periodKey, summarize, type Period } from "@/lib/kiln-math";
-import { customerId, fetchAll, today, useBrickTypes, useCustomerAccounts, useQualities, useRoray, useSaleLines } from "@/lib/data";
+import { customerId, fetchAll, today, useBrickTypes, useCustomerAccounts, useQualities, useRoray, useSaleLines, useSupplierAccounts } from "@/lib/data";
 import { TypeOptions } from "@/views/sales-register";
 import { downloadExcel, type Cell as XCell } from "@/lib/export";
 import { Button } from "@/components/ui/button";
@@ -35,7 +35,9 @@ export default function SalesReports() {
     queryFn: () => fetchAll<Tables<"kiln_entries">>((a, b) => supabase.from("kiln_entries").select("*").eq("stage", "nakasi").is("deleted_at", null)
       .gte("entry_date", range.from).lte("entry_date", range.to).order("entry_date").order("created_at").range(a, b)),
   });
-  const custName = (id: string | null) => (accounts.data ?? []).find((c) => c.party_id === id)?.name ?? "—";
+  const vendorsQ = useSupplierAccounts();
+  // Sales can also be to vendors (bricks set off against what we owe them).
+  const custName = (id: string | null) => (accounts.data ?? []).find((c) => c.party_id === id)?.name ?? (vendorsQ.data ?? []).find((v) => v.party_id === id)?.name ?? "—";
   const typeName = (id: string | null) => (qualities.data ?? []).find((q) => q.id === id)?.name_en ?? "—";
   const label = (k: string) => (period === "month" ? fmtMonth(`${k}-01`) : period === "year" ? k : period === "week" ? `${fmtDate(k)} → ${fmtDate(addDays(k, 6))}` : fmtDate(k));
 

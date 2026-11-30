@@ -325,9 +325,14 @@ export function purchaseAmount(qtyMilli: number, rate: number): number {
   if (!Number.isInteger(qtyMilli) || !Number.isInteger(rate) || qtyMilli < 0 || rate < 0) throw new Error("quantity and rate must be whole, non-negative");
   return Math.floor((qtyMilli * rate + 500) / 1000);
 }
+/** Full cost per unit (material + fare) ÷ quantity, rounded half-up; null without a quantity. */
+export function landedRate(amount: number, fare: number, qtyMilli: number | null): number | null {
+  if (!qtyMilli || qtyMilli <= 0) return null;
+  return Math.floor(((amount + fare) * 1000 + Math.floor(qtyMilli / 2)) / qtyMilli);
+}
 /** What we owe an agent: opening + purchases − payments (positive = we owe them). Mirrors view supplier_accounts. */
-export function supplierAccount(p: { opening: number; purchases: number; payments: number }) {
-  const balance = p.opening + p.purchases - p.payments;
+export function supplierAccount(p: { opening: number; purchases: number; payments: number; fareOnBill?: number; bricksSold?: number }) {
+  const balance = p.opening + p.purchases + (p.fareOnBill ?? 0) - p.payments - (p.bricksSold ?? 0);
   return { balance, weOwe: Math.max(0, balance), advance: Math.max(0, -balance) };
 }
 

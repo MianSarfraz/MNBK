@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT } from "@/lib/i18n";
 import { addDays, canSell, isLoad, lineAmount, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
-import { errMsg, fetchAll, myId, saleId, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock } from "@/lib/data";
+import { errMsg, fetchAll, myId, saleId, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
 import { downloadExcel } from "@/lib/export";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -43,7 +43,9 @@ export default function SalesRegister() {
   const customers = accounts.data ?? [];
   const favourites = customers.filter((c) => c.is_favourite && c.is_active);
   const [pick, setPick] = useState({ name: "", n: 0 });
-  const custName = (id: string | null) => customers.find((c) => c.party_id === id)?.name ?? "—";
+  const vendorsQ = useSupplierAccounts();
+  // Sales can also be to vendors (bricks set off against what we owe them).
+  const custName = (id: string | null) => customers.find((c) => c.party_id === id)?.name ?? (vendorsQ.data ?? []).find((v) => v.party_id === id)?.name ?? "—";
   const items = [...(types.data ?? []), ...(roray.data ?? [])];
   const typeName = (id: string | null) => items.find((q) => q.id === id)?.name_en ?? "(old) " + (id ?? "").slice(0, 4);
   const loadItem = (id: string | null) => (roray.data ?? []).some((q) => q.id === id);
@@ -196,6 +198,7 @@ export default function SalesRegister() {
                 <td className="c whitespace-nowrap">{firstOfSale ? (
                   <div className="flex items-center">
                     <select className="cell min-w-0 flex-1" value={l.customer_id ?? ""} onChange={(e) => e.target.value && changeCustomer(l.sale_id!, e.target.value)} aria-label={`${saleId(l.invoice_no)} ${t("customer")}`}>
+                      {!customers.some((c) => c.party_id === l.customer_id) && <option value={l.customer_id ?? ""}>{custName(l.customer_id)} ({t("vendor")})</option>}
                       {customers.filter((c) => c.is_active || c.party_id === l.customer_id).map((c) => <option key={c.party_id} value={c.party_id!}>{c.name}</option>)}
                     </select>
                     {isCash && <span className="rounded bg-success/15 px-1 text-[10px] text-success">{t("cash")}</span>}

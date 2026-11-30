@@ -411,6 +411,7 @@ export type Database = {
           season_id: string | null
           expense_category_id: string | null
           sale_id: string | null
+          purchase_id: string | null
           to_user_id: string | null
           updated_by: string | null
           updated_at: string
@@ -436,6 +437,7 @@ export type Database = {
           season_id?: string | null
           expense_category_id?: string | null
           sale_id?: string | null
+          purchase_id?: string | null
           to_user_id?: string | null
           updated_by?: string | null
           updated_at?: string
@@ -461,6 +463,7 @@ export type Database = {
           season_id?: string | null
           expense_category_id?: string | null
           sale_id?: string | null
+          purchase_id?: string | null
           to_user_id?: string | null
           updated_by?: string | null
           updated_at?: string
@@ -716,6 +719,10 @@ export type Database = {
           unit: string | null
           rate: number | null
           amount: number
+          fare: number
+          fare_by: string
+          fare_handler: string | null
+          fare_method: Database["public"]["Enums"]["pay_method"]
           reference: string | null
           notes: string | null
           created_by: string
@@ -736,6 +743,10 @@ export type Database = {
           unit?: string | null
           rate?: number | null
           amount: number
+          fare?: number
+          fare_by?: string
+          fare_handler?: string | null
+          fare_method?: Database["public"]["Enums"]["pay_method"]
           reference?: string | null
           notes?: string | null
           created_by?: string
@@ -756,6 +767,10 @@ export type Database = {
           unit?: string | null
           rate?: number | null
           amount?: number
+          fare?: number
+          fare_by?: string
+          fare_handler?: string | null
+          fare_method?: Database["public"]["Enums"]["pay_method"]
           reference?: string | null
           notes?: string | null
           created_by?: string
@@ -1114,6 +1129,11 @@ export type Database = {
           ref_no: number | null
           wood: number | null
           balance: number | null
+          fare_on_bill: number | null
+          fare_by_us: number | null
+          bricks_sold: number | null
+          bricks_sold_qty: number | null
+          address: string | null
         }
         Relationships: []
       }
