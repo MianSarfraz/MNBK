@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountFor, billTotals, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
+import { amountFor, billTotals, customerStatement, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
 
 describe("sale amounts (Quantity / 1000 × Rate)", () => {
   it("5,000 Awal at Rs 18,000 per 1,000 = Rs 90,000", () => expect(amountFor(5000, 18000)).toBe(90000));
@@ -128,4 +128,14 @@ describe("vendors: fare and bricks sold", () => {
   });
   it("landed cost per ton: (840,000 + 25,000) ÷ 30 = 28,833", () => expect(landedRate(840000, 25000, 30000)).toBe(28833));
   it("no quantity → no per-unit cost", () => expect(landedRate(100, 0, null)).toBeNull());
+});
+
+describe("customer statement of account", () => {
+  it("opening + sales (Dr) − payments (Cr), running, in date order", () => {
+    const st = customerStatement(1000,
+      [{ date: "2026-11-14", total: 145000, label: "S-0001" }, { date: "2026-11-20", total: 30000, label: "S-0002" }],
+      [{ date: "2026-11-15", amount: 100000, direction: "in", label: "P-0001" }, { date: "2026-11-21", amount: 5000, direction: "out", label: "refund" }]);
+    expect(st.rows.map((r) => [r.label, r.running])).toEqual([["S-0001", 146000], ["P-0001", 46000], ["S-0002", 76000], ["refund", 81000]]);
+    expect([st.debit, st.credit, st.closing]).toEqual([180000, 100000, 81000]);
+  });
 });

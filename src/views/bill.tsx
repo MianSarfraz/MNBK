@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
@@ -28,6 +28,12 @@ export default function BillPage() {
 
   // ---- picker ----
   const [pickCustomer, setPickCustomer] = useState("");
+  // Opened from a customer's ledger: ?customer=<id> fills in their name.
+  const preset = params.get("customer");
+  useEffect(() => {
+    const c = preset && customers.find((x) => x.party_id === preset);
+    if (c && !pickCustomer) setPickCustomer(c.name ?? "");
+  }, [preset, customers, pickCustomer]);
   const [range, setRange] = useState({ from: monthStart(today()), to: today() });
   const pickId = findCustomer(customers, pickCustomer)?.party_id ?? "";
   const listQ = useQuery({

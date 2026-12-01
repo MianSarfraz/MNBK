@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useId } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,6 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Empty, METHODS, methodLabel, PageHeader, PrintHeader, Stat, type Method } from "@/components/kit";
 import { Cell, LetterRow, Sheet } from "@/components/sheet";
+import { CustomerLink } from "@/components/CustomerLedger";
 
 type Txn = Tables<"transactions">;
 
@@ -82,7 +83,7 @@ export default function PaymentsRegister() {
         <thead>
           <LetterRow cols={9} />
           <tr>
-            <th className="rn">#</th><th className="w-20">{t("paymentIdCol")}</th><th className="w-36">{t("date")}</th><th>{t("customer")}</th>
+            <th className="rn">#</th><th className="w-20">{t("paymentIdCol")}</th><th className="w-36">{t("date")}</th><th className="min-w-[14rem]">{t("customer")}</th>
             <th className="n w-32">{t("amountRs")}</th><th className="w-28">{t("method")}</th><th className="w-32">{t("referenceNo")}</th><th className="w-36">{t("receivedBy")}</th><th>{t("note")}</th><th className="no-print w-10" />
           </tr>
         </thead>
@@ -93,7 +94,7 @@ export default function PaymentsRegister() {
                 <td className="rn">{i + 1}</td>
                 <td className="num text-xs">{paymentId(x.ref_no)}</td>
                 <td className="c"><Cell type="date" value={x.entry_date} onCommit={(v) => v && update(x.id, { entry_date: v })} /></td>
-                <td className="whitespace-nowrap"><Link href={`/customers/${x.party_id}`} className="hover:underline">{custOf(x.party_id)?.name ?? "—"}</Link>
+                <td className="px-2"><CustomerLink id={x.party_id} name={custOf(x.party_id)?.name ?? "—"} className="leading-tight" />
                   {x.sale_id && <span className="ms-1 text-[10px] text-muted-foreground">{t("atSale")}</span>}{x.direction === "out" && <span className="ms-1 text-[10px] text-destructive">{t("refund")}</span>}</td>
                 <td className="c"><Cell numeric className="font-semibold" value={String(Number(x.amount))} onCommit={(v) => { const n = parseWhole(v); if (n && n > 0) update(x.id, { amount: n }); }} /></td>
                 <td className="c"><select className="cell" value={x.method} onChange={(e) => update(x.id, { method: e.target.value as Method })}>
@@ -122,6 +123,7 @@ export function NewPaymentRow({ n, customers, preset, onSaved, fixedCustomer }: 
   const owners = useOwners();
   const [me, setMe] = useState("");
   useEffect(() => { myId().then(setMe).catch(() => {}); }, []);
+  const saveId = `pay-save-${useId().replace(/:/g, "")}`;
   const blank = { date: "", customer: "", amount: "", method: "cash" as Method, reference: "", by: "", note: "" };
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
@@ -150,7 +152,7 @@ export function NewPaymentRow({ n, customers, preset, onSaved, fixedCustomer }: 
       setBusy(false);
     }
   }
-  const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && f.amount) { e.preventDefault(); document.getElementById("pay-save")?.click(); } };
+  const enter = (e: React.KeyboardEvent) => { if (e.key === "Enter" && f.amount) { e.preventDefault(); document.getElementById(saveId)?.click(); } };
   return (
     <tr className="new no-print">
       <td className="rn">{n}</td>
@@ -170,7 +172,7 @@ export function NewPaymentRow({ n, customers, preset, onSaved, fixedCustomer }: 
       </select></td>
       <td className="c"><input className="cell" placeholder={t("note")} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} onKeyDown={enter} /></td>
       <td className="px-1">
-        <ConfirmButton id="pay-save" size="sm" className="h-7" disabled={busy || !f.amount || !customer} onConfirm={save}
+        <ConfirmButton id={saveId} size="sm" className="h-7" disabled={busy || !f.amount || !customer} onConfirm={save}
           description={`${acct?.name ?? ""}: Rs ${fmt(amount)} — ${t("balanceChange")}`}>{t("add")}</ConfirmButton>
       </td>
     </tr>

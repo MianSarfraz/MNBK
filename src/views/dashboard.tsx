@@ -10,6 +10,7 @@ import { today, useCustomerAccounts, useLedgers, useSaleLines, useStock } from "
 import { Section, Stat } from "@/components/kit";
 import { Sheet } from "@/components/sheet";
 import { Outstanding } from "@/views/customers";
+import { CustomerLink } from "@/components/CustomerLedger";
 import { PATHEER } from "@/lib/features";
 
 export default function Dashboard() {
@@ -118,7 +119,7 @@ export default function Dashboard() {
         <Section title={t("outstandingBalances")} actions={<Link href="/customers" className="text-sm text-primary underline">{t("customers")} →</Link>}>
           <Sheet>
             <tbody>
-              {owing.map((c) => <tr key={c.party_id}><td><Link href={`/customers/${c.party_id}`} className="hover:underline">{c.name}</Link></td><td className="n num"><Outstanding value={Number(c.outstanding)} /></td></tr>)}
+              {owing.map((c) => <tr key={c.party_id}><td><CustomerLink id={c.party_id} name={c.name} /></td><td className="n num"><Outstanding value={Number(c.outstanding)} /></td></tr>)}
               {!owing.length && <tr><td className="ro">{t("settled")}</td></tr>}
             </tbody>
           </Sheet>

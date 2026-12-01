@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Empty, methodLabel, PageHeader, Stat } from "@/components/kit";
 import { Cell, LetterRow, Sheet } from "@/components/sheet";
+import { CustomerLink, CustomerStatement } from "@/components/CustomerLedger";
 
 type Acct = Tables<"customer_accounts">;
 
@@ -35,11 +36,17 @@ export default function CustomersPage() {
   const accounts = useCustomerAccounts();
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
+  const [sort, setSort] = useState<"outstanding" | "name" | "recent">("outstanding");
+  const [onlyOwing, setOnlyOwing] = useState(false);
   const all = accounts.data ?? [];
   const s = search.trim().toLowerCase();
-  // Favourites first, then the rest in their usual order.
-  const rows = useMemo(() => all.filter((c) => (showInactive || c.is_active) && (!s || (c.name ?? "").toLowerCase().includes(s) || (c.phone ?? "").includes(s)))
-    .sort((a, b) => Number(!!b.is_favourite) - Number(!!a.is_favourite)), [all, s, showInactive]);
+  // Favourites first, then by the chosen order (largest balance receivable, name, or most recent sale).
+  const rows = useMemo(() => all
+    .filter((c) => (showInactive || c.is_active) && (!onlyOwing || Number(c.outstanding) > 0) && (!s || (c.name ?? "").toLowerCase().includes(s) || (c.phone ?? "").includes(s)))
+    .sort((a, b) => Number(!!b.is_favourite) - Number(!!a.is_favourite)
+      || (sort === "outstanding" ? Number(b.outstanding) - Number(a.outstanding)
+        : sort === "recent" ? (b.last_sale ?? "").localeCompare(a.last_sale ?? "")
+        : (a.name ?? "").localeCompare(b.name ?? ""))), [all, s, showInactive, onlyOwing, sort]);
   const owes = all.reduce((a, c) => a + Math.max(0, Number(c.outstanding)), 0);
   const advance = all.reduce((a, c) => a + Math.max(0, -Number(c.outstanding)), 0);
   const refresh = () => qc.invalidateQueries();
@@ -76,14 +83,19 @@ export default function CustomersPage() {
 
       <div className="no-print flex flex-wrap items-center gap-3">
         <Input className="h-9 max-w-xs" placeholder={t("search")} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <label className="flex items-center gap-2 text-sm"><Switch checked={onlyOwing} onCheckedChange={setOnlyOwing} />{t("onlyOwing")}</label>
         <label className="flex items-center gap-2 text-sm"><Switch checked={showInactive} onCheckedChange={setShowInactive} />{t("showInactive")}</label>
+        <label className="flex items-center gap-2 text-sm">{t("sortBy")}
+          <select className="h-9 rounded-md border bg-card px-2" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} aria-label={t("sortBy")}>
+            <option value="outstanding">{t("sortOutstanding")}</option><option value="name">{t("sortName")}</option><option value="recent">{t("sortRecent")}</option>
+          </select></label>
       </div>
 
-      <Sheet minWidth={1100}>
+      <Sheet minWidth={1300}>
         <thead>
           <LetterRow cols={12} />
           <tr>
-            <th className="rn">#</th><th className="w-16">{t("customerIdCol")}</th><th className="w-8" title={t("favourites")}>★</th><th className="w-48">{t("name")}</th><th className="w-32">{t("phone")}</th><th>{t("address")}</th>
+            <th className="rn">#</th><th className="w-16">{t("customerIdCol")}</th><th className="w-8" title={t("favourites")}>★</th><th className="min-w-[20rem]">{t("name")}</th><th className="w-32">{t("phone")}</th><th>{t("address")}</th>
             <th className="n w-28">{t("openingDue")}</th><th className="n w-24">{t("bricksCol")}</th><th className="n w-28">{t("purchases")}</th>
             <th className="n w-28">{t("paymentsCol")}</th><th className="n w-32">{t("outstandingCol")}</th><th className="w-40">{t("note")}</th><th className="w-24">{t("active")}</th>
           </tr>
@@ -95,9 +107,10 @@ export default function CustomersPage() {
               <td className="num text-xs"><Link href={`/customers/${c.party_id}`} className="text-primary hover:underline">{customerId(c.ref_no)}</Link></td>
               <td className="px-1 text-center"><button type="button" className={`text-base ${c.is_favourite ? "text-warning" : "text-muted-foreground/50 hover:text-warning"}`}
                 onClick={() => update(c.party_id!, { is_favourite: !c.is_favourite })} aria-label={c.is_favourite ? t("unmarkFavourite") : t("markFavourite")}>{c.is_favourite ? "★" : "☆"}</button></td>
-              <td className="c">
-                {c.is_cash ? <Link href={`/customers/${c.party_id}`} className="block px-2 font-medium">{c.name} <span className="rounded bg-success/15 px-1 text-[10px] text-success">{t("cash")}</span></Link>
-                  : <Cell value={c.name ?? ""} className="font-medium" onCommit={(v) => v.trim() && update(c.party_id!, { name: v.trim() })} />}
+              <td className="c"><div className="flex items-center">
+                {c.is_cash ? <span className="block flex-1 px-2 font-medium">{c.name} <span className="rounded bg-success/15 px-1 text-[10px] text-success">{t("cash")}</span></span>
+                  : <div className="min-w-0 flex-1"><Cell value={c.name ?? ""} className="font-medium" onCommit={(v) => v.trim() && update(c.party_id!, { name: v.trim() })} /></div>}
+                <CustomerLink id={c.party_id} name={c.name} className="no-print shrink-0 whitespace-nowrap px-2 text-xs">📒 {t("openLedger")}</CustomerLink></div>
               </td>
               <td className="c"><Cell value={c.phone ?? ""} placeholder="—" onCommit={(v) => update(c.party_id!, { phone: v.trim() || null })} /></td>
               <td className="c"><Cell value={c.address ?? ""} placeholder="—" onCommit={(v) => update(c.party_id!, { address: v.trim() || null })} /></td>
@@ -183,6 +196,7 @@ export function CustomerAccount({ id }: { id: string }) {
   const c = (accounts.data ?? []).find((x) => x.party_id === id);
   const lines = useSaleLinesFor(id);
   const pays = usePaymentsFor(id);
+  const [tab, setTab] = useState<"statement" | "sales" | "payments">("statement");
   if (!c) return <div className="p-8 text-center text-muted-foreground">{accounts.isLoading ? "…" : t("notFound")}</div>;
   const out = Number(c.outstanding);
   return (
@@ -195,7 +209,8 @@ export function CustomerAccount({ id }: { id: string }) {
         </div>
         <div className="no-print flex gap-2">
           <Link href={`/sales/new?customer=${id}`} className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-sm text-primary-foreground">{t("newSale")}</Link>
-          <Link href={`/party/${id}`} className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">{t("statement")}</Link>
+          <Link href={`/sales/bill?customer=${id}`} className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">🧾 {t("invoiceGenerator")}</Link>
+          <Button variant="outline" size="sm" className="h-9" onClick={() => setTab("payments")}>+ {t("receivePayment")}</Button>
           <Button variant="outline" size="sm" className="h-9" onClick={() => window.print()}>{t("print")}</Button>
         </div>
       </div>
@@ -209,8 +224,18 @@ export function CustomerAccount({ id }: { id: string }) {
       </div>
       <p className="num text-xs text-muted-foreground">{t("outstandingFormula")}: {fmt(Number(c.opening_due))} + {fmt(Number(c.purchases))} − {fmt(Number(c.payments))}{Number(c.adjustments) ? ` − ${fmt(Number(c.adjustments))}` : ""} = {fmt(out)}</p>
 
-      <div className="text-sm font-semibold">{t("purchaseHistory")}</div>
-      <Sheet minWidth={820}>
+      <div className="no-print flex flex-wrap gap-1 border-b">
+        {(["statement", "sales", "payments"] as const).map((k) => (
+          <button key={k} onClick={() => setTab(k)} className={`-mb-px rounded-t-lg border px-4 py-2 text-sm font-semibold ${tab === k ? "border-b-card bg-card text-primary" : "border-transparent text-muted-foreground"}`}>
+            {t(k === "statement" ? "statementOfAccount" : k === "sales" ? "purchaseHistory" : "paymentHistory")}
+            <span className="ms-1 text-xs font-normal text-muted-foreground">{k === "sales" ? (lines.data ?? []).length : k === "payments" ? (pays.data ?? []).length : ""}</span>
+          </button>
+        ))}
+      </div>
+
+      {tab === "statement" && <CustomerStatement id={id} openingDue={Number(c.opening_due)} />}
+
+      {tab === "sales" && <Sheet minWidth={820}>
         <thead>
           <LetterRow cols={8} />
           <tr><th className="rn">#</th><th className="w-28">{t("date")}</th><th className="w-20">{t("saleIdCol")}</th><th>{t("brickType")}</th><th className="n w-28">{t("qtyCol")}</th>
@@ -229,10 +254,9 @@ export function CustomerAccount({ id }: { id: string }) {
             <td className="n num">{fmt((lines.data ?? []).reduce((a, l) => a + (l.unit === "load" ? 0 : Number(l.quantity)), 0))}</td><td />
             <td className="n num">{fmt((lines.data ?? []).reduce((a, l) => a + Number(l.amount), 0))}</td><td colSpan={2} /></tr>
         </tbody>
-      </Sheet>
+      </Sheet>}
 
-      <div className="text-sm font-semibold">{t("paymentHistory")}</div>
-      <Sheet minWidth={760}>
+      {tab === "payments" && <Sheet minWidth={760}>
         <thead>
           <LetterRow cols={9} />
           <tr><th className="rn">#</th><th className="w-20">{t("paymentIdCol")}</th><th className="w-36">{t("date")}</th><th>{t("customer")}</th><th className="n w-28">{t("amountRs")}</th>
@@ -251,7 +275,7 @@ export function CustomerAccount({ id }: { id: string }) {
           {<NewPaymentRowLazy n={(pays.data ?? []).length + 1} customers={accounts.data ?? []} fixedCustomer={id} onSaved={() => qc.invalidateQueries()} />}
           <tr className="total"><td className="rn" /><td colSpan={3}>{t("total")}</td><td className="n num">{fmt(Number(c.payments))}</td><td colSpan={5} /></tr>
         </tbody>
-      </Sheet>
+      </Sheet>}
     </div>
   );
 }

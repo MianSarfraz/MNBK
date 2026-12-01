@@ -16,6 +16,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { Empty, Field, NumInput, OwnerSelect, PageHeader, PrintHeader, Stat } from "@/components/kit";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Cell, LetterRow, Sheet } from "@/components/sheet";
+import { CustomerLink } from "@/components/CustomerLedger";
 
 type Line = Tables<"sale_lines">;
 
@@ -64,6 +65,7 @@ export default function SalesRegister() {
   const refresh = () => qc.invalidateQueries();
 
   const [picked, setPicked] = useState<string[]>([]);
+  const [editCust, setEditCust] = useState("");
   const togglePick = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   /** Move a sale to another customer; money taken with the sale moves with it. */
   async function changeCustomer(sale: string, customer: string) {
@@ -175,11 +177,11 @@ export default function SalesRegister() {
         </div>
       )}
 
-      <Sheet minWidth={1120}>
+      <Sheet minWidth={1300}>
         <thead>
           <LetterRow cols={12} />
           <tr>
-            <th className="rn">#</th><th className="w-20">{t("saleIdCol")}</th><th className="w-36">{t("date")}</th><th>{t("customer")}</th>
+            <th className="rn">#</th><th className="w-20">{t("saleIdCol")}</th><th className="w-36">{t("date")}</th><th className="min-w-[15rem]">{t("customer")}</th>
             <th className="w-36">{t("brickType")}</th><th className="n w-28">{t("qtyCol")}</th><th className="n w-28">{t("rateCol")}</th>
             <th className="n w-28">{t("amountRs")}</th><th className="n w-24">{t("paidAtSale")}</th><th className="w-28">{t("vehicle")}</th><th className="w-28">{t("driver")}</th><th>{t("note")}</th><th className="no-print w-10" />
           </tr>
@@ -195,15 +197,21 @@ export default function SalesRegister() {
                 <td className="num whitespace-nowrap text-xs">{firstOfSale && <input type="checkbox" className="no-print me-1 align-middle" checked={picked.includes(l.sale_id!)} onChange={() => togglePick(l.sale_id!)} aria-label={`${t("makeInvoice")} ${saleId(l.invoice_no)}`} />}
                   <Link href={`/sales/${l.sale_id}`} className="text-primary hover:underline">{saleId(l.invoice_no)}</Link></td>
                 <td className="c">{firstOfSale ? <Cell type="date" value={l.entry_date!} onCommit={(v) => v && updateSale(l.sale_id!, { entry_date: v })} /> : <span className="dim px-2">″</span>}</td>
-                <td className="c whitespace-nowrap">{firstOfSale ? (
-                  <div className="flex items-center">
-                    <select className="cell min-w-0 flex-1" value={l.customer_id ?? ""} onChange={(e) => e.target.value && changeCustomer(l.sale_id!, e.target.value)} aria-label={`${saleId(l.invoice_no)} ${t("customer")}`}>
-                      {!customers.some((c) => c.party_id === l.customer_id) && <option value={l.customer_id ?? ""}>{custName(l.customer_id)} ({t("vendor")})</option>}
-                      {customers.filter((c) => c.is_active || c.party_id === l.customer_id).map((c) => <option key={c.party_id} value={c.party_id!}>{c.name}</option>)}
-                    </select>
+                <td className="c">{!firstOfSale ? <span className="dim px-2">″</span> : editCust === l.sale_id ? (
+                  <select className="cell" autoFocus value={l.customer_id ?? ""} onBlur={() => setEditCust("")}
+                    onChange={(e) => { setEditCust(""); if (e.target.value) changeCustomer(l.sale_id!, e.target.value); }} aria-label={`${saleId(l.invoice_no)} ${t("customer")}`}>
+                    {!customers.some((c) => c.party_id === l.customer_id) && <option value={l.customer_id ?? ""}>{custName(l.customer_id)} ({t("vendor")})</option>}
+                    {customers.filter((c) => c.is_active || c.party_id === l.customer_id).map((c) => <option key={c.party_id} value={c.party_id!}>{c.name}</option>)}
+                  </select>
+                ) : (
+                  <div className="flex min-h-8 items-center gap-1 px-2 py-0.5">
+                    {customers.some((c) => c.party_id === l.customer_id)
+                      ? <CustomerLink id={l.customer_id} name={custName(l.customer_id)} className="leading-tight" />
+                      : <Link href={`/vendors/${l.customer_id}`} className="font-medium text-primary hover:underline">{custName(l.customer_id)} <span className="text-[10px] text-muted-foreground">({t("vendor")})</span></Link>}
                     {isCash && <span className="rounded bg-success/15 px-1 text-[10px] text-success">{t("cash")}</span>}
-                    <Link href={`/customers/${l.customer_id}`} className="no-print px-1 text-xs text-muted-foreground hover:text-primary" aria-label={t("customer")}>↗</Link>
-                  </div>) : <span className="dim px-2">″</span>}</td>
+                    <button type="button" className="no-print ms-auto rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-primary" onClick={() => setEditCust(l.sale_id!)}
+                      aria-label={`${t("changeCustomer")} ${saleId(l.invoice_no)}`} title={t("changeCustomer")}>✎</button>
+                  </div>)}</td>
                 <td className="c">
                   <select className="cell" value={l.quality_id ?? ""} onChange={(e) => updateItem(l, { quality_id: e.target.value })} aria-label={t("brickType")}>
                     {!items.some((q) => q.id === l.quality_id) && <option value={l.quality_id ?? ""}>{typeName(l.quality_id)}</option>}

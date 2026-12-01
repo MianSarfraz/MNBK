@@ -302,7 +302,7 @@ describe("sales register", () => {
     WRITES.length = 0;
     const { spy } = await mount("/sales");
     await screen.findAllByLabelText("Customer", {}, { timeout: 4000 });
-    expect(await screen.findByRole("button", { name: "Bashir" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Bashir" }).some((b) => !b.closest("td"))).toBe(true)); // favourite quick pick
     fireEvent.change(screen.getAllByLabelText("Customer").at(-1)!, { target: { value: "Haji Aslam" } });
     expect(screen.getAllByLabelText("Customer").at(-1)!).toHaveAttribute("title", expect.stringMatching(/New customer/));
     await waitFor(() => expect((screen.getAllByLabelText("Brick type").at(-1) as HTMLSelectElement).innerHTML).toContain("Awal"), { timeout: 4000 });
@@ -439,7 +439,8 @@ describe("saved sales stay editable", () => {
   it("changes a sale's customer (money moves with it) and the amount paid at sale", async () => {
     WRITES.length = 0;
     const { spy } = await mount("/sales");
-    const cust = await screen.findByLabelText("S-0001 Customer", {}, { timeout: 4000 });
+    fireEvent.click(await screen.findByRole("button", { name: "Change customer S-0001" }, { timeout: 4000 }));
+    const cust = await screen.findByLabelText("S-0001 Customer");
     fireEvent.change(cust, { target: { value: "cash-1" } });
     await waitFor(() => expect(WRITES.some((w) => w.table === "transactions")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "sales")!.payload).toEqual({ customer_id: "cash-1" });
@@ -541,6 +542,20 @@ describe("vendors pages", () => {
     fireEvent.keyDown(rate, { key: "Enter" });
     await waitFor(() => expect(WRITES.some((w) => w.table === "create_sale")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "create_sale")!.payload).toMatchObject({ _customer_id: "agent-1", _items: [{ quality_id: QA, quantity: 10000, rate_per_1000: 18000 }], _paid: 0 });
+    spy.mockRestore();
+  });
+});
+
+describe("customer ledger from the sales register", () => {
+  it("clicking a customer's name opens their statement of account with balance and actions", async () => {
+    const { spy } = await mount("/sales");
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Bashir" }).some((b) => b.closest("td"))).toBe(true), { timeout: 4000 });
+    fireEvent.click(screen.getAllByRole("button", { name: "Bashir" }).find((b) => b.closest("td"))!); // the name in the register row
+    expect(await screen.findByText("Statement of account")).toBeInTheDocument();
+    expect(screen.getAllByText("Balance receivable").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Rs 46,000").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "Open full account" })).toHaveAttribute("href", "/customers/customer-1");
+    expect(await screen.findByText(/Sale S-0001/)).toBeInTheDocument(); // sale row in the statement
     spy.mockRestore();
   });
 });

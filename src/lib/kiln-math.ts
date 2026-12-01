@@ -336,6 +336,22 @@ export function supplierAccount(p: { opening: number; purchases: number; payment
   return { balance, weOwe: Math.max(0, balance), advance: Math.max(0, -balance) };
 }
 
+// ---------- Customer statement of account ----------
+/** A customer's running account: opening due, each sale (Dr — they owe more), each payment (Cr — they owe less).
+ *  Refunds/money paid back to them count as Dr. Positive balance = the customer owes us. Mirrors view customer_accounts. */
+export function customerStatement(
+  openingDue: number,
+  sales: { date: string; total: number; label: string; ref?: string }[],
+  money: { date: string; amount: number; direction: "in" | "out" | string; label: string; ref?: string }[],
+) {
+  const items: LedgerItem[] = [
+    ...sales.map((x) => ({ date: x.date, amount: x.total, label: x.label, ...(x.ref ? { ref: x.ref } : {}) })),
+    ...money.map((x) => ({ date: x.date, amount: x.direction === "in" ? -x.amount : x.amount, label: x.label, ...(x.ref ? { ref: x.ref } : {}) })),
+  ];
+  const st = statement(openingDue, items);
+  return { ...st, debit: st.credits, credit: st.debits };
+}
+
 // ---------- Stock ----------
 /** Finished stock per stock-quality: nakasi output − sales (mapped to stock quality) + adjustments. */
 export function finishedStock(
