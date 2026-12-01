@@ -69,7 +69,10 @@ export default function BillPage() {
   const custIds = [...new Set(sales.map((s) => s.customer_id))];
   const oneCustomer = custIds.length === 1 ? customers.find((c) => c.party_id === custIds[0]) : undefined;
   const [billTo, setBillTo] = useState<{ name: string; phone: string; address: string } | null>(null);
-  const to = billTo ?? { name: oneCustomer?.name ?? "", phone: oneCustomer?.phone ?? "", address: oneCustomer?.address ?? "" };
+  // Cash sales to one buyer: bill in the buyer's name ("Cash Sale (Ali)" → "Ali").
+  const buyers = [...new Set((billQ.data?.lines ?? []).map((l) => l.buyer_name?.trim()).filter(Boolean))];
+  const defaultName = oneCustomer?.is_cash && buyers.length === 1 ? buyers[0]! : oneCustomer?.name ?? "";
+  const to = billTo ?? { name: defaultName, phone: oneCustomer?.is_cash ? "" : oneCustomer?.phone ?? "", address: oneCustomer?.is_cash ? "" : oneCustomer?.address ?? "" };
   const received = (sid: string) => (billQ.data?.receipts ?? []).filter((r) => r.sale_id === sid).reduce((s, r) => s + (r.direction === "in" ? 1 : -1) * Number(r.amount), 0);
   const tot = billTotals(sales.map((s) => ({ total: Number(s.total), received: received(s.sale_id!) })));
   const vendorsQ = useSupplierAccounts();

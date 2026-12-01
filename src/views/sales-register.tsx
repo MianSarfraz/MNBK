@@ -8,7 +8,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT } from "@/lib/i18n";
 import { addDays, canSell, isLoad, lineAmount, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
-import { errMsg, fetchAll, myId, saleId, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
+import { errMsg, fetchAll, myId, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
 import { downloadExcel } from "@/lib/export";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -209,6 +209,10 @@ export default function SalesRegister() {
                       ? <CustomerLink id={l.customer_id} name={custName(l.customer_id)} className="leading-tight" />
                       : <Link href={`/vendors/${l.customer_id}`} className="font-medium text-primary hover:underline">{custName(l.customer_id)} <span className="text-[10px] text-muted-foreground">({t("vendor")})</span></Link>}
                     {isCash && <span className="rounded bg-success/15 px-1 text-[10px] text-success">{t("cash")}</span>}
+                    {isCash && <span className="min-w-0 flex-1">(<input className="w-full max-w-[9rem] border-0 border-b border-dashed bg-transparent px-1 text-sm outline-none focus:border-primary"
+                      defaultValue={l.buyer_name ?? ""} key={l.buyer_name ?? ""} placeholder={t("buyerNameShort")} aria-label={`${saleId(l.invoice_no)} ${t("buyerName")}`}
+                      onBlur={(e) => { const v = e.target.value.trim(); if (v !== (l.buyer_name ?? "")) updateSale(l.sale_id!, { buyer_name: v || null }); }}
+                      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />)</span>}
                     <button type="button" className="no-print ms-auto rounded px-1 text-xs text-muted-foreground hover:bg-muted hover:text-primary" onClick={() => setEditCust(l.sale_id!)}
                       aria-label={`${t("changeCustomer")} ${saleId(l.invoice_no)}`} title={t("changeCustomer")}>✎</button>
                   </div>)}</td>
@@ -243,14 +247,14 @@ export default function SalesRegister() {
 }
 
 /** Blank rows at the bottom of the register, typed like a sheet: customer by name (a new name adds the customer),
- *  one or more brick types, rate optional. Nakad Bikri asks how much was received (and any discount) on save. */
+ *  one or more brick types, rate optional. Cash Sale asks how much was received (and any discount) on save. */
 function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, onSaved }: {
   n: number; customers: Tables<"customer_accounts">[]; types: Tables<"qualities">[]; roray: Tables<"qualities">[]; remaining: (qid: string) => number;
   lastLines: Line[]; pick: { name: string; n: number }; onSaved: () => void;
 }) {
   const { t } = useT();
   const blankLine = { type: "", qty: "", rate: "" };
-  const blank = { date: "", customer: "", vehicle: "", driver: "", note: "", paid: "" };
+  const blank = { date: "", customer: "", vehicle: "", driver: "", note: "", paid: "", buyer: "" };
   const [f, setF] = useState(blank);
   const [lines, setLines] = useState([blankLine]);
   const [busy, setBusy] = useState(false);
@@ -299,11 +303,12 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
     setBusy(true);
     try {
       const cid = await customerId();
-      const { error } = await supabase.rpc("create_sale", {
+      const { data: saleRef, error } = await supabase.rpc("create_sale", {
         _entry_date: date, _customer_id: cid, _vehicle_no: f.vehicle, _driver_name: f.driver, _discount: discount, _delivery: 0, _note: f.note,
         _items: filled.map((l) => ({ quality_id: l.type, quantity: l.q, rate_per_1000: l.r })), _paid: paid, _method: "cash", _handler: paid > 0 ? handler || me : null,
       });
       if (error) throw error;
+      if (cust?.is_cash && f.buyer.trim() && typeof saleRef === "string") await supabase.from("sales").update({ buyer_name: f.buyer.trim() }).eq("id", saleRef);
       const bricks = filled.filter((l) => !l.load).reduce((s, l) => s + l.q, 0), loads = filled.filter((l) => l.load).reduce((s, l) => s + l.q, 0);
       toast.success(`${t("saved")} — ${bricks ? `${fmt(bricks)} ${t("bricks")}` : ""}${bricks && loads ? " + " : ""}${loads ? `${fmt(loads)} ${t("loads")}` : ""}`);
       if (filled.some((l) => l.over)) toast.warning(t("stockOverWarn"));
@@ -344,7 +349,8 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
             {cust && !cust.is_cash && <button type="button" className={`px-1 text-base ${cust.is_favourite ? "text-warning" : "text-muted-foreground"}`} onClick={toggleFav}
               aria-label={cust.is_favourite ? t("unmarkFavourite") : t("markFavourite")} title={cust.is_favourite ? t("unmarkFavourite") : t("markFavourite")}>{cust.is_favourite ? "★" : "☆"}</button>}
             {isNew && <span className="whitespace-nowrap px-1 text-[10px] font-semibold text-primary">{t("new")}</span>}
-          </div>) : ditto}</td>
+          </div>) : ditto}
+          {i === 0 && cust?.is_cash && <input className="cell h-7 border-t border-dashed text-xs" placeholder={t("buyerName")} value={f.buyer} onChange={(e) => setF({ ...f, buyer: e.target.value })} onKeyDown={enter} aria-label={t("buyerName")} />}</td>
         <td className="c"><select className="cell" value={l.type} onChange={(e) => setLine(i, { type: e.target.value })} aria-label={t("brickType")}>
           <option value="">{t("brickType")}…</option><TypeOptions types={types} roray={roray} left={remaining} />
         </select></td>
@@ -372,7 +378,7 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
         {filled.length > 1 && <span className="num ms-3 text-muted-foreground">{t("total")}: Rs {fmt(gross)}</span>}
       </td>
     </tr>
-    {ask && <ReceivedDialog name={cust?.name ?? ""} gross={ask.gross} me={me} busy={busy} onCancel={() => setAsk(null)} onSave={ask.save} />}
+    {ask && <ReceivedDialog name={saleName(cust?.name, f.buyer)} gross={ask.gross} me={me} busy={busy} onCancel={() => setAsk(null)} onSave={ask.save} />}
   </>);
 }
 
@@ -389,7 +395,7 @@ export function CustomerList({ id, customers }: { id: string; customers: Tables<
   return <datalist id={id}>{list.map((c) => <option key={c.party_id} value={c.name ?? ""}>{c.is_favourite ? `★ ${t("favourite")}` : c.is_cash ? t("cash") : ""}</option>)}</datalist>;
 }
 
-/** Nakad Bikri: "this is the amount — was it received?" Full, a custom amount, or nothing; optional discount. */
+/** Cash Sale: "this is the amount — was it received?" Full, a custom amount, or nothing; optional discount. */
 function ReceivedDialog({ name, gross, me, busy, onCancel, onSave }: {
   name: string; gross: number; me: string; busy: boolean; onCancel: () => void; onSave: (paid: number, discount: number, handler: string) => Promise<void>;
 }) {

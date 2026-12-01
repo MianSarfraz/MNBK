@@ -58,7 +58,9 @@ end $bt$;
 insert into public.parties (kind, name, is_cash, created_by)
 select 'customer', v.n, v.n = 'Nakad Bikri', '00000000-0000-0000-0000-000000000000'
 from (values ('Imran urf polu'), ('Arshad Jamadar'), ('Rana Shani'), ('Dilshad saleman'), ('Shaukat Rehmani'), ('Nakad Bikri')) v(n)
-where not exists (select 1 from public.parties p where p.kind = 'customer' and lower(btrim(p.name)) = lower(v.n) and p.deleted_at is null);
+where not exists (select 1 from public.parties p where p.kind = 'customer' and lower(btrim(p.name)) = lower(v.n) and p.deleted_at is null)
+  -- The cash customer may since have been renamed (e.g. "Cash Sale"): never add a second one.
+  and not (v.n = 'Nakad Bikri' and exists (select 1 from public.parties p where p.is_cash and p.deleted_at is null));
 update public.parties set is_cash = true, is_active = true where kind = 'customer' and lower(btrim(name)) = 'nakad bikri' and deleted_at is null;
 
 -- Nakad Bikri can't be removed, switched off or turned into a credit customer.

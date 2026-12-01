@@ -294,6 +294,8 @@ export function useSaleLines(from: string, to: string) {
   });
 }
 
+/** "Cash Sale (Ali)" — the customer's name, with the buyer's name for cash sales when given. */
+export const saleName = (customer: string | null | undefined, buyer?: string | null) => `${customer ?? "—"}${buyer?.trim() ? ` (${buyer.trim()})` : ""}`;
 export const saleId = (n: number | null | undefined) => (n == null ? "—" : `S-${String(n).padStart(4, "0")}`);
 export const paymentId = (n: number | null | undefined) => (n == null ? "—" : `P-${String(n).padStart(4, "0")}`);
 export const customerId = (n: number | null | undefined) => (n == null ? "—" : `C-${String(n).padStart(3, "0")}`);

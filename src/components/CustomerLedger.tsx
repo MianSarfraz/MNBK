@@ -36,8 +36,12 @@ export function CustomerStatement({ id, openingDue, limit }: { id: string; openi
   const qualities = useQualities();
   const qName = (qid: string | null) => (qualities.data ?? []).find((x) => x.id === qid)?.name_en ?? "—";
   // "3,000 Awal + 1,000 Doum" — what was sold, by brick type (roray in loads).
-  const saleDetail = (saleId: string | null) => (q.data?.lines ?? []).filter((l) => l.sale_id === saleId)
-    .map((l) => `${fmt(Number(l.quantity))}${l.unit === "load" ? ` ${t("loads")}` : ""} ${qName(l.quality_id)}`).join(" + ") || t("saleLabel");
+  const saleDetail = (saleId: string | null) => {
+    const ls = (q.data?.lines ?? []).filter((l) => l.sale_id === saleId);
+    const buyer = ls.find((l) => l.buyer_name)?.buyer_name;
+    const what = ls.map((l) => `${fmt(Number(l.quantity))}${l.unit === "load" ? ` ${t("loads")}` : ""} ${qName(l.quality_id)}`).join(" + ") || t("saleLabel");
+    return buyer ? `${buyer} · ${what}` : what;
+  };
   const st = useMemo(() => customerStatement(openingDue,
     (q.data?.sales ?? []).map((s) => ({
       date: s.entry_date!, total: Number(s.total), ref: `sale:${s.sale_id}`,

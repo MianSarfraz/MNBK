@@ -930,6 +930,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
           vehicle_no: string | null
+          buyer_name: string | null
         }
         Insert: {
           created_at?: string
@@ -947,6 +948,7 @@ export type Database = {
           updated_at?: string
           updated_by?: string | null
           vehicle_no?: string | null
+          buyer_name?: string | null
         }
         Update: {
           created_at?: string
@@ -964,6 +966,7 @@ export type Database = {
           updated_at?: string
           updated_by?: string | null
           vehicle_no?: string | null
+          buyer_name?: string | null
         }
         Relationships: []
       }
@@ -1165,6 +1168,7 @@ export type Database = {
           season_id: string | null
           unit: string | null
           vehicle_no: string | null
+          buyer_name: string | null
         }
         Relationships: []
       }

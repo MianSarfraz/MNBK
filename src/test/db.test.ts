@@ -51,8 +51,8 @@ describe("setup", () => {
   });
   it("has the six starting customers, Nakad Bikri as cash", async () => {
     const rows = await q<{ name: string; is_cash: boolean }>(`select name, is_cash from parties where kind='customer' order by ref_no`);
-    expect(rows.map((r) => r.name)).toEqual(["Imran urf polu", "Arshad Jamadar", "Rana Shani", "Dilshad saleman", "Shaukat Rehmani", "Nakad Bikri"]);
-    expect(rows.find((r) => r.name === "Nakad Bikri")!.is_cash).toBe(true);
+    expect(rows.map((r) => r.name)).toEqual(["Imran urf polu", "Arshad Jamadar", "Rana Shani", "Dilshad saleman", "Shaukat Rehmani", "Cash Sale"]);
+    expect(rows.find((r) => r.name === "Cash Sale")!.is_cash).toBe(true);
   });
 });
 
@@ -81,9 +81,9 @@ describe("the eight scenarios", () => {
   });
   it("5 — Nakad Bikri 2,000 Doum: stock down 2,000; the amount the owner confirms as received is recorded", async () => {
     await q(`insert into stock_adjustments (stock, quality_id, entry_date, delta, reason, is_opening) values ('finished', $1, '2026-11-01', 10000, 'Opening stock', true)`, [await type("Doum")]);
-    await sell("Nakad Bikri", "Doum", 2000, 15000, 30000); // owner confirmed "received in full"
+    await sell("Cash Sale", "Doum", 2000, 15000, 30000); // owner confirmed "received in full"
     expect((await stock("Doum")).balance).toBe(8000);
-    expect(await account("Nakad Bikri")).toMatchObject({ purchases: 30000, payments: 30000, outstanding: 0 });
+    expect(await account("Cash Sale")).toMatchObject({ purchases: 30000, payments: 30000, outstanding: 0 });
   });
   it("6 — a new customer appears; duplicates are refused", async () => {
     await q(`insert into parties (kind, name, created_by) values ('customer', 'Haji Aslam', $1)`, [U]);
@@ -101,18 +101,18 @@ describe("the eight scenarios", () => {
     expect((await stock("Doum")).balance).toBe(8000);
   });
   it("8 — editing a sale recalculates stock and the customer account; history is kept", async () => {
-    const sid = await sell("Nakad Bikri", "Awal", 1000, 18000, 18000);
+    const sid = await sell("Cash Sale", "Awal", 1000, 18000, 18000);
     const item = await one<{ id: string }>(`select id from sale_items where sale_id=$1`, [sid]);
     await q(`update sale_items set quantity = 3000 where id=$1`, [item.id]);
     expect((await stock("Awal")).balance).toBe(57000);
     // No hidden automatic receipt any more: the extra 36,000 shows as owed until the owner records it.
-    expect(await account("Nakad Bikri")).toMatchObject({ purchases: 30000 + 54000, payments: 30000 + 18000, outstanding: 36000 });
+    expect(await account("Cash Sale")).toMatchObject({ purchases: 30000 + 54000, payments: 30000 + 18000, outstanding: 36000 });
     const audit = await one<{ n: number }>(`select count(*)::int n from audit_log where table_name='sale_items' and row_id=$1 and action='UPDATE'`, [item.id]);
     expect(audit.n).toBe(1);
     await q(`update transactions set deleted_at = now() where sale_id=$1`, [sid]);
     await q(`update sales set deleted_at = now() where id=$1`, [sid]);
     expect((await stock("Awal")).balance).toBe(60000);
-    expect((await account("Nakad Bikri")).outstanding).toBe(0);
+    expect((await account("Cash Sale")).outstanding).toBe(0);
   });
   it("roray are sold by the load: amount = loads × rate, stock untouched", async () => {
     const roray = (n: string) => one<{ id: string }>(`select id from qualities where kind='sale' and name_en=$1`, [n]).then((r) => r.id);
@@ -129,7 +129,7 @@ describe("the eight scenarios", () => {
     expect(await q(`select quality_id, balance from finished_stock order by quality_id`)).toEqual(before);
     const nk = JSON.stringify([{ quality_id: await roray("Rehra Roray"), quantity: 3, rate_per_1000: 1500 }]);
     // Nakad: 3 loads = 4,500, owner gives 500 discount and confirms 4,000 received.
-    const nid = (await one<{ id: string }>(`select public.create_sale('2026-11-21', $1, null, null, 500, 0, null, $2::jsonb, 4000, 'cash', $3) as id`, [await customer("Nakad Bikri"), nk, U])).id;
+    const nid = (await one<{ id: string }>(`select public.create_sale('2026-11-21', $1, null, null, 500, 0, null, $2::jsonb, 4000, 'cash', $3) as id`, [await customer("Cash Sale"), nk, U])).id;
     expect(await one(`select total from sale_totals where sale_id=$1`, [nid])).toEqual({ total: 4000 });
     expect(await q(`select amount from transactions where sale_id=$1 and deleted_at is null`, [nid])).toEqual([{ amount: 4000 }]);
     await q(`update transactions set deleted_at=now() where sale_id=$1`, [nid]);
@@ -159,8 +159,8 @@ describe("the eight scenarios", () => {
     expect((await account("Example Customer")).outstanding).toBe(-15000);
   });
   it("Nakad Bikri cannot be removed or switched off", async () => {
-    await expect(q(`update parties set is_active=false where name='Nakad Bikri'`)).rejects.toThrow(/permanent/);
-    await expect(q(`update parties set deleted_at=now() where name='Nakad Bikri'`)).rejects.toThrow(/permanent/);
+    await expect(q(`update parties set is_active=false where name='Cash Sale'`)).rejects.toThrow(/permanent/);
+    await expect(q(`update parties set deleted_at=now() where name='Cash Sale'`)).rejects.toThrow(/permanent/);
   });
 });
 
@@ -394,7 +394,7 @@ describe("deleting things that had no delete", () => {
     expect(await q(`select 1 from supplier_accounts where party_id=$1`, [a])).toHaveLength(0);
   });
   it("Nakad Bikri still can't be deleted", async () => {
-    await expect(q(`select public.delete_party($1)`, [await customer("Nakad Bikri")])).rejects.toThrow(/permanent/);
+    await expect(q(`select public.delete_party($1)`, [await customer("Cash Sale")])).rejects.toThrow(/permanent/);
   });
   it("a used brick type can't be deleted; an unused one can", async () => {
     await expect(q(`select public.delete_quality($1)`, [await type("Awal")])).rejects.toThrow(/switch it off/);
@@ -448,5 +448,23 @@ describe("vendors: truck fare and bricks sold to them", () => {
     await q(`select public.create_sale('2026-11-28', $1, null, null, 0, 0, 'set off against coal', $2::jsonb, 0, 'cash', null)`, [await vendor(), items]);
     expect(await acct()).toMatchObject({ bricks_sold: 180000, balance: 1728000 - 180000 });
     expect((await stock("Awal")).balance).toBe(before - 10000);
+  });
+});
+
+describe("cash sale: renamed from Nakad Bikri, with the buyer's name", () => {
+  it("is called Cash Sale, and re-running setup.sql never brings back a second Nakad Bikri", async () => {
+    await db.exec(`reset role`);
+    await db.exec(SETUP);
+    await db.exec(`set role authenticated`);
+    const cash = await q<{ name: string }>(`select name from parties where is_cash and deleted_at is null`);
+    expect(cash).toEqual([{ name: "Cash Sale" }]);
+    expect((await one<{ n: number }>(`select count(*)::int n from parties where lower(name) = 'nakad bikri' and deleted_at is null`)).n).toBe(0);
+  }, 60_000);
+  it("a cash sale can carry the buyer's name (shown in the sales register lines)", async () => {
+    const items = JSON.stringify([{ quality_id: await type("Awal"), quantity: 500, rate_per_1000: 18000 }]);
+    const sid = (await one<{ id: string }>(`select public.create_sale('2026-11-29', $1, null, null, 0, 0, null, $2::jsonb, 9000, 'cash', $3) as id`, [await customer("Cash Sale"), items, U])).id;
+    await q(`update sales set buyer_name = 'Ali' where id = $1`, [sid]);
+    expect(await one(`select buyer_name from sale_lines where sale_id = $1`, [sid])).toEqual({ buyer_name: "Ali" });
+    await q(`update sales set deleted_at = now() where id = $1`, [sid]);
   });
 });

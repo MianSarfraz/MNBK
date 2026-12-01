@@ -51,7 +51,7 @@ const DB: Record<string, Record<string, unknown>[]> = {
   finished_stock: [{ quality_id: QA, name_en: "Awal", name_ur: "Awal", category: "normal", sort_order: 1, is_active: true, opening: 50000, produced: 30000, sold: 10000, adjusted: 0, balance: 70000 }],
   customer_accounts: [
     { party_id: C1, ref_no: 1, name: "Bashir", phone: "0300", address: null, notes: null, is_cash: false, is_active: true, opening_due: 1000, bricks: 10000, purchases: 145000, sales_count: 1, payments: 100000, adjustments: 0, outstanding: 46000, last_sale: "2026-11-14", is_favourite: true },
-    { party_id: "cash-1", ref_no: 2, name: "Nakad Bikri", phone: null, address: null, notes: null, is_cash: true, is_active: true, opening_due: 0, bricks: 2000, purchases: 30000, sales_count: 1, payments: 30000, adjustments: 0, outstanding: 0, last_sale: "2026-11-14" },
+    { party_id: "cash-1", ref_no: 2, name: "Cash Sale", phone: null, address: null, notes: null, is_cash: true, is_active: true, opening_due: 0, bricks: 2000, purchases: 30000, sales_count: 1, payments: 30000, adjustments: 0, outstanding: 0, last_sale: "2026-11-14" },
   ],
   sale_lines: [{ item_id: "si1", sale_id: SALE, invoice_no: 1, entry_date: "2026-11-14", customer_id: C1, vehicle_no: "ABC-1", driver_name: "D", note: null, quality_id: QA, quantity: 10000, rate_per_1000: 14500, amount: 145000, season_id: S1 }],
   raw_stock: [{ made: 48500, loaded: 40000, adjusted: 0, balance: 8500, external: 0, stored: 0, drying: 8500 }],
@@ -101,7 +101,7 @@ function builder(table: string) {
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (t: string) => builder(t),
-    rpc: async (fn: string, args: unknown) => { WRITES.push({ table: fn, op: "rpc", payload: args }); return { data: true, error: null }; },
+    rpc: async (fn: string, args: unknown) => { WRITES.push({ table: fn, op: "rpc", payload: args }); return { data: fn === "create_sale" ? "new-sale-id" : true, error: null }; },
     auth: {
       getUser: async () => ({ data: { user: { id: U1 } }, error: null }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -313,22 +313,26 @@ describe("sales register", () => {
     expect(WRITES.find((w) => w.table === "parties")!.payload).toMatchObject({ kind: "customer", name: "Haji Aslam" });
     spy.mockRestore();
   });
-  it("Nakad Bikri asks how much was received, with a discount", async () => {
+  it("Cash Sale asks how much was received, with a discount, and keeps the buyer's name", async () => {
     WRITES.length = 0;
     const { spy } = await mount("/sales");
     await screen.findAllByLabelText("Customer", {}, { timeout: 4000 });
     await waitFor(() => expect((screen.getAllByLabelText("Brick type").at(-1) as HTMLSelectElement).innerHTML).toContain("Awal"), { timeout: 4000 });
-    fireEvent.change(screen.getAllByLabelText("Customer").at(-1)!, { target: { value: "Nakad Bikri" } });
+    fireEvent.change(screen.getAllByLabelText("Customer").at(-1)!, { target: { value: "Cash Sale" } });
+    fireEvent.change(screen.getByLabelText("Buyer's name (optional)"), { target: { value: "Ali" } });
     fireEvent.change(screen.getAllByLabelText("Brick type").at(-1)!, { target: { value: QA } });
     fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "1000" } });
     fireEvent.change(screen.getAllByLabelText("Rate (/1000 or /load)").at(-1)!, { target: { value: "18000" } });
     fireEvent.click(screen.getAllByText("Add").at(-1)!);
     expect(await screen.findByText("This is the amount. Was it received?")).toBeInTheDocument();
+    expect(screen.getByText(/Cash Sale \(Ali\)/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Discount"), { target: { value: "500" } });
     expect(screen.getByText(/Received in full — Rs 17,500/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Save sale"));
     await waitFor(() => expect(WRITES.some((w) => w.table === "create_sale")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "create_sale")!.payload).toMatchObject({ _customer_id: "cash-1", _discount: 500, _paid: 17500 });
+    await waitFor(() => expect(WRITES.some((w) => w.table === "sales" && w.op === "update")).toBe(true), { timeout: 4000 });
+    expect(WRITES.find((w) => w.table === "sales" && w.op === "update")!.payload).toEqual({ buyer_name: "Ali" });
     spy.mockRestore();
   });
   it("roray are listed apart from brick types, priced per load, with no stock limit", async () => {

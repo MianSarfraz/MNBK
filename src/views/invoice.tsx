@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
 import { invoiceTotal, isLoad, lineAmount, parseWhole } from "@/lib/kiln-math";
-import { errMsg, myId, today, useBrickTypes, useParties, useLedgers, useOwners, useQualities, useRoray } from "@/lib/data";
+import { errMsg, myId, saleName, today, useBrickTypes, useParties, useLedgers, useOwners, useQualities, useRoray } from "@/lib/data";
 import { TypeOptions } from "@/views/sales-register";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -116,7 +116,9 @@ export default function InvoicePage() {
                 refresh();
               }}>
               {(allCustomers.data ?? []).filter((c) => c.is_active || c.id === customer.id).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>) : customer.name} <span className="num text-base font-normal">{customer.phone}</span></dd>
+            </select>) : saleName(customer.name, sale.buyer_name)} <span className="num text-base font-normal">{customer.phone}</span></dd>
+          {customer.is_cash && edit && <><dt className="text-muted-foreground">{t("buyerName")}</dt><dd><input className="h-9 rounded-md border bg-background px-2 text-base" defaultValue={sale.buyer_name ?? ""}
+            onBlur={async (e) => { const v = e.target.value.trim(); if (v !== (sale.buyer_name ?? "")) { await supabase.from("sales").update({ buyer_name: v || null }).eq("id", id); refresh(); } }} aria-label={t("buyerName")} /></dd></>}
           {customer.address && <><dt className="text-muted-foreground">{t("address")}</dt><dd>{customer.address}</dd></>}
           {sale.vehicle_no && <><dt className="text-muted-foreground">{t("vehicle")}</dt><dd className="num">{sale.vehicle_no}</dd></>}
           {sale.driver_name && <><dt className="text-muted-foreground">{t("driver")}</dt><dd>{sale.driver_name}</dd></>}
