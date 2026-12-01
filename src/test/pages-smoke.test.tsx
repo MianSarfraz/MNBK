@@ -555,7 +555,7 @@ describe("customer ledger from the sales register", () => {
     expect(screen.getAllByText("Balance receivable").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Rs 46,000").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Open full account" })).toHaveAttribute("href", "/customers/customer-1");
-    expect(await screen.findByText(/Sale S-0001/)).toBeInTheDocument(); // sale row in the statement
+    expect(await screen.findByText("10,000 Awal")).toBeInTheDocument(); // sale row: quantity + brick type
     spy.mockRestore();
   });
 });

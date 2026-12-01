@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
 import { customerStatement } from "@/lib/kiln-math";
-import { customerId, fetchAll, paymentId, saleId, useCustomerAccounts } from "@/lib/data";
+import { customerId, fetchAll, paymentId, useCustomerAccounts, useQualities } from "@/lib/data";
 import { Sheet as Drawer, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Stat } from "@/components/kit";
 import { LetterRow, Sheet } from "@/components/sheet";
@@ -19,11 +19,12 @@ export function useCustomerLedger(id: string, enabled = true) {
     queryKey: ["customer-ledger", id],
     enabled: enabled && !!id,
     queryFn: async () => {
-      const [sales, money] = await Promise.all([
+      const [sales, money, lines] = await Promise.all([
         fetchAll<Tables<"sale_totals">>((a, b) => supabase.from("sale_totals").select("*").eq("customer_id", id).order("entry_date").order("invoice_no").range(a, b)),
         fetchAll<Tables<"transactions">>((a, b) => supabase.from("transactions").select("*").eq("party_id", id).is("deleted_at", null).order("entry_date").order("ref_no").range(a, b)),
+        fetchAll<Tables<"sale_lines">>((a, b) => supabase.from("sale_lines").select("*").eq("customer_id", id).order("entry_date").range(a, b)),
       ]);
-      return { sales, money };
+      return { sales, money, lines };
     },
   });
 }
@@ -32,10 +33,15 @@ export function useCustomerLedger(id: string, enabled = true) {
 export function CustomerStatement({ id, openingDue, limit }: { id: string; openingDue: number; limit?: number }) {
   const { t } = useT();
   const q = useCustomerLedger(id);
+  const qualities = useQualities();
+  const qName = (qid: string | null) => (qualities.data ?? []).find((x) => x.id === qid)?.name_en ?? "—";
+  // "3,000 Awal + 1,000 Doum" — what was sold, by brick type (roray in loads).
+  const saleDetail = (saleId: string | null) => (q.data?.lines ?? []).filter((l) => l.sale_id === saleId)
+    .map((l) => `${fmt(Number(l.quantity))}${l.unit === "load" ? ` ${t("loads")}` : ""} ${qName(l.quality_id)}`).join(" + ") || t("saleLabel");
   const st = useMemo(() => customerStatement(openingDue,
     (q.data?.sales ?? []).map((s) => ({
       date: s.entry_date!, total: Number(s.total), ref: `sale:${s.sale_id}`,
-      label: `${t("saleLabel")} ${saleId(s.invoice_no)} · ${fmt(Number(s.bricks))} ${t("bricks")}${Number(s.loads) ? ` + ${fmt(Number(s.loads))} ${t("loads")}` : ""}`,
+      label: saleDetail(s.sale_id),
     })),
     (q.data?.money ?? []).map((m) => ({
       date: m.entry_date, amount: Number(m.amount), direction: m.direction,
@@ -43,7 +49,7 @@ export function CustomerStatement({ id, openingDue, limit }: { id: string; openi
         : m.direction === "in" ? `${t("paymentReceived")} ${paymentId(m.ref_no)}${m.reference ? ` · ${m.reference}` : ""}${m.sale_id ? ` (${t("atSale")})` : ""}`
         : `${t("refundPaid")} ${paymentId(m.ref_no)}`,
     })),
-  ), [q.data, openingDue, t]);
+  ), [q.data, openingDue, t, qualities.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const rows = limit ? st.rows.slice(-limit) : st.rows;
   const hidden = st.rows.length - rows.length;
   return (
