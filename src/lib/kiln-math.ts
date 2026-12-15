@@ -336,6 +336,14 @@ export function supplierAccount(p: { opening: number; purchases: number; payment
   return { balance, weOwe: Math.max(0, balance), advance: Math.max(0, -balance) };
 }
 
+// ---------- Customer-specific rates ----------
+/** The rate a new sale line starts with: the customer's own saved rate, else what they last paid for this type,
+ *  else what anyone last paid. Blank (null) when none is known. */
+export function suggestRate(saved: number | null | undefined, lastForCustomer: number | null | undefined, lastAny: number | null | undefined): number | null {
+  for (const r of [saved, lastForCustomer, lastAny]) if (r != null && Number(r) > 0) return Number(r);
+  return null;
+}
+
 // ---------- Customer statement of account ----------
 /** A customer's running account: opening due, each sale (Dr — they owe more), each payment (Cr — they owe less).
  *  Refunds/money paid back to them count as Dr. Positive balance = the customer owes us. Mirrors view customer_accounts. */

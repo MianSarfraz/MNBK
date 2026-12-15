@@ -17,7 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Empty, methodLabel, PageHeader, Stat } from "@/components/kit";
 import { Cell, LetterRow, Sheet } from "@/components/sheet";
-import { CustomerLink, CustomerStatement } from "@/components/CustomerLedger";
+import { CustomerLink, CustomerRates, CustomerStatement } from "@/components/CustomerLedger";
 
 type Acct = Tables<"customer_accounts">;
 
@@ -196,7 +196,7 @@ export function CustomerAccount({ id }: { id: string }) {
   const c = (accounts.data ?? []).find((x) => x.party_id === id);
   const lines = useSaleLinesFor(id);
   const pays = usePaymentsFor(id);
-  const [tab, setTab] = useState<"statement" | "sales" | "payments">("statement");
+  const [tab, setTab] = useState<"statement" | "sales" | "payments" | "rates">("statement");
   if (!c) return <div className="p-8 text-center text-muted-foreground">{accounts.isLoading ? "…" : t("notFound")}</div>;
   const out = Number(c.outstanding);
   return (
@@ -225,15 +225,16 @@ export function CustomerAccount({ id }: { id: string }) {
       <p className="num text-xs text-muted-foreground">{t("outstandingFormula")}: {fmt(Number(c.opening_due))} + {fmt(Number(c.purchases))} − {fmt(Number(c.payments))}{Number(c.adjustments) ? ` − ${fmt(Number(c.adjustments))}` : ""} = {fmt(out)}</p>
 
       <div className="no-print flex flex-wrap gap-1 border-b">
-        {(["statement", "sales", "payments"] as const).map((k) => (
+        {(["statement", "sales", "payments", ...(c.is_cash ? [] : ["rates" as const])] as const).map((k) => (
           <button key={k} onClick={() => setTab(k)} className={`-mb-px rounded-t-lg border px-4 py-2 text-sm font-semibold ${tab === k ? "border-b-card bg-card text-primary" : "border-transparent text-muted-foreground"}`}>
-            {t(k === "statement" ? "statementOfAccount" : k === "sales" ? "purchaseHistory" : "paymentHistory")}
+            {t(k === "statement" ? "statementOfAccount" : k === "sales" ? "purchaseHistory" : k === "rates" ? "customerRates" : "paymentHistory")}
             <span className="ms-1 text-xs font-normal text-muted-foreground">{k === "sales" ? (lines.data ?? []).length : k === "payments" ? (pays.data ?? []).length : ""}</span>
           </button>
         ))}
       </div>
 
       {tab === "statement" && <CustomerStatement id={id} openingDue={Number(c.opening_due)} />}
+      {tab === "rates" && <CustomerRates id={id} />}
 
       {tab === "sales" && <Sheet minWidth={820}>
         <thead>

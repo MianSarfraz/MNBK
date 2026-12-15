@@ -664,6 +664,39 @@ export type Database = {
         }
         Relationships: []
       }
+      customer_rates: {
+        Row: {
+          id: string
+          party_id: string
+          quality_id: string
+          rate: number | null
+          created_by: string
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          party_id: string
+          quality_id: string
+          rate?: number | null
+          created_by?: string
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          party_id?: string
+          quality_id?: string
+          rate?: number | null
+          created_by?: string
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       gairs: {
         Row: {
           id: string

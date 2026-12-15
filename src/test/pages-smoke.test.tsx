@@ -56,6 +56,7 @@ const DB: Record<string, Record<string, unknown>[]> = {
   sale_lines: [{ item_id: "si1", sale_id: SALE, invoice_no: 1, entry_date: "2026-11-14", customer_id: C1, vehicle_no: "ABC-1", driver_name: "D", note: null, quality_id: QA, quantity: 10000, rate_per_1000: 14500, amount: 145000, season_id: S1 }],
   raw_stock: [{ made: 48500, loaded: 40000, adjusted: 0, balance: 8500, external: 0, stored: 0, drying: 8500 }],
   raw_store: [],
+  customer_rates: [{ party_id: C1, quality_id: QA, rate: 17500, updated_at: base.created_at }],
   supplier_accounts: [
     { party_id: "agent-1", ref_no: 9, name: "Haji Coal", phone: "0301", notes: null, is_active: true, opening: 50000, purchases: 910000, coal: 910000, wood: 0, boora: 0, other: 0,
       purchase_count: 1, coal_trucks: 1, payments: 300000, balance: 660000, last_purchase: "2026-11-20", last_payment: "2026-11-21",
@@ -89,9 +90,10 @@ function builder(table: string) {
   let single = false;
   const b: Record<string, unknown> = {};
   const chain = (fn?: () => void) => () => { fn?.(); return b; };
-  for (const m of ["select", "is", "in", "order", "gte", "lte", "not", "neq", "limit", "range", "upsert"]) b[m] = chain();
+  for (const m of ["select", "is", "in", "order", "gte", "lte", "not", "neq", "limit", "range"]) b[m] = chain();
   b["insert"] = (payload: unknown) => { WRITES.push({ table, op: "insert", payload }); rows = []; return b; };
   b["update"] = (payload: unknown) => { WRITES.push({ table, op: "update", payload }); return b; };
+  b["upsert"] = (payload: unknown) => { WRITES.push({ table, op: "upsert", payload }); rows = []; return b; };
   b["eq"] = (col: string, val: unknown) => { rows = rows.filter((r) => !(col in r) || r[col] === val); return b; };
   b["single"] = chain(() => (single = true));
   b["maybeSingle"] = chain(() => (single = true));
@@ -560,6 +562,38 @@ describe("customer ledger from the sales register", () => {
     expect(screen.getAllByText("Rs 46,000").length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: "Open full account" })).toHaveAttribute("href", "/customers/customer-1");
     expect(await screen.findByText("10,000 Awal")).toBeInTheDocument(); // sale row: quantity + brick type
+    spy.mockRestore();
+  });
+});
+
+describe("customer-specific rates", () => {
+  it("a new sale starts from the customer's own rate; a different rate on the sale becomes their rate", async () => {
+    WRITES.length = 0;
+    const { spy } = await mount("/sales");
+    await screen.findAllByLabelText("Customer", {}, { timeout: 4000 });
+    await waitFor(() => expect((screen.getAllByLabelText("Brick type").at(-1) as HTMLSelectElement).innerHTML).toContain("Awal"), { timeout: 4000 });
+    fireEvent.change(screen.getAllByLabelText("Customer").at(-1)!, { target: { value: "Bashir" } });
+    fireEvent.change(screen.getAllByLabelText("Brick type").at(-1)!, { target: { value: QA } });
+    const rate = screen.getAllByLabelText("Rate (/1000 or /load)").at(-1) as HTMLInputElement;
+    await waitFor(() => expect(rate.value).toBe("17500")); // Bashir's own Awal rate, not the last sale's 14,500
+    fireEvent.change(rate, { target: { value: "18000" } });
+    fireEvent.change(screen.getAllByLabelText("Quantity").at(-1)!, { target: { value: "1000" } });
+    fireEvent.click(screen.getAllByText("Add").at(-1)!);
+    await waitFor(() => expect(WRITES.some((w) => w.table === "customer_rates")).toBe(true), { timeout: 4000 });
+    expect(WRITES.find((w) => w.table === "customer_rates")!.payload).toEqual([{ party_id: C1, quality_id: QA, rate: 18000 }]);
+    spy.mockRestore();
+  });
+  it("the customer's ledger has a Rates tab where their rate can be changed", async () => {
+    WRITES.length = 0;
+    const { spy } = await mount(`/customers/${C1}`);
+    fireEvent.click(await screen.findByRole("button", { name: /^Rates/ }, { timeout: 4000 }));
+    const cell = await screen.findByLabelText("Their rate Awal");
+    await waitFor(() => expect(cell).toHaveValue("17,500"), { timeout: 4000 });
+    fireEvent.focus(cell);
+    fireEvent.change(cell, { target: { value: "17800" } });
+    fireEvent.blur(cell);
+    await waitFor(() => expect(WRITES.some((w) => w.table === "customer_rates")).toBe(true), { timeout: 4000 });
+    expect(WRITES.find((w) => w.table === "customer_rates")!.payload).toEqual([{ party_id: C1, quality_id: QA, rate: 17800 }]);
     spy.mockRestore();
   });
 });

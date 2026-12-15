@@ -205,6 +205,29 @@ export async function addBrickType(name: string, category: BrickCategory, existi
   return error ? error.message : null;
 }
 
+/** Every customer's own rates (per brick type / roray item). Small table, loaded whole. */
+export function useCustomerRates() {
+  return useQuery({
+    queryKey: ["customer-rates"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("customer_rates").select("party_id, quality_id, rate, updated_at");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+}
+export const savedRate = (rates: { party_id: string; quality_id: string; rate: number | null }[] | undefined, party: string | null | undefined, quality: string | null | undefined) =>
+  (party && quality && (rates ?? []).find((r) => r.party_id === party && r.quality_id === quality)?.rate) || null;
+
+/** Save a customer's rate for a type (one per customer per type). Unchanged rates are skipped. Returns how many changed. */
+export async function saveCustomerRates(party: string, items: { quality_id: string; rate: number | null }[], current?: { party_id: string; quality_id: string; rate: number | null }[]) {
+  const changed = items.filter((i) => (i.rate ?? null) !== (savedRate(current, party, i.quality_id) ?? null) && (i.rate == null || i.rate > 0));
+  if (!changed.length) return 0;
+  const { error } = await supabase.from("customer_rates").upsert(changed.map((i) => ({ party_id: party, quality_id: i.quality_id, rate: i.rate })), { onConflict: "party_id,quality_id" });
+  if (error) throw error;
+  return changed.length;
+}
+
 /** Agents we buy coal, wood and boora from, with what we owe each. */
 export function useSupplierAccounts() {
   return useQuery({

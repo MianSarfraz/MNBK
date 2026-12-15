@@ -468,3 +468,39 @@ describe("cash sale: renamed from Nakad Bikri, with the buyer's name", () => {
     await q(`update sales set deleted_at = now() where id = $1`, [sid]);
   });
 });
+
+describe("customer-specific rates", () => {
+  it("upgrading: each customer's list starts from their most recent rate per type; no sale is changed", async () => {
+    const old = await freshDb();
+    const dir = path.resolve(__dirname, "../../drizzle/migrations");
+    for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && f < "0018").sort()) await old.exec(fs.readFileSync(path.join(dir, f), "utf8"));
+    await old.exec(`insert into auth.users values ('${U}','a@x','{}'); set role authenticated; select set_config('test.uid','${U}',false); select public.claim_owner_role();`);
+    const c = (await old.query<{ id: string }>(`select id from parties where kind='customer' and name='Rana Shani'`)).rows[0]!.id;
+    const awal = (await old.query<{ id: string }>(`select id from qualities where kind='nakasi' and name_en='Awal' and is_active`)).rows[0]!.id;
+    const sale = (date: string, rate: number) => old.query(`select public.create_sale($1::date, $2, null, null, 0, 0, null, $3::jsonb, 0, 'cash', null)`,
+      [date, c, JSON.stringify([{ quality_id: awal, quantity: 1000, rate_per_1000: rate }])]);
+    await sale("2026-11-01", 17000);
+    await sale("2026-11-20", 18500); // most recent
+    await sale("2026-11-10", 17500);
+    const before = (await old.query(`select id, quantity, rate_per_1000 from sale_items order by id`)).rows;
+    await old.exec(`reset role`);
+    await old.exec(SETUP);
+    await old.exec(SETUP); // re-running doesn't redo or duplicate it
+    const rates = (await old.query<{ rate: number }>(`select rate from customer_rates where party_id = $1 and quality_id = $2`, [c, awal])).rows;
+    expect(rates.map((r) => Number(r.rate))).toEqual([18500]);
+    expect((await old.query(`select id, quantity, rate_per_1000 from sale_items order by id`)).rows).toEqual(before);
+  }, 60_000);
+  it("one rate per customer per type: saving again updates it, and the change is in the audit log", async () => {
+    const rana = await customer("Rana Shani");
+    const awal = await type("Awal");
+    await q(`insert into customer_rates (party_id, quality_id, rate) values ($1, $2, 17500)
+             on conflict (party_id, quality_id) do update set rate = excluded.rate`, [rana, awal]);
+    await q(`insert into customer_rates (party_id, quality_id, rate) values ($1, $2, 17800)
+             on conflict (party_id, quality_id) do update set rate = excluded.rate`, [rana, awal]);
+    const rows = await q<{ rate: number }>(`select rate from customer_rates where party_id = $1 and quality_id = $2`, [rana, awal]);
+    expect(rows.map((x) => Number(x.rate))).toEqual([17800]);
+    const audit = await one<{ n: number }>(`select count(*)::int n from audit_log where table_name = 'customer_rates' and new_values ->> 'party_id' = $1`, [rana]);
+    expect(audit.n).toBeGreaterThanOrEqual(2);
+    await expect(q(`update customer_rates set rate = 0 where party_id = $1`, [rana])).rejects.toThrow();
+  });
+});

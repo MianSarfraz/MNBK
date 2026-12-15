@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
-import { customerStatement } from "@/lib/kiln-math";
-import { customerId, fetchAll, paymentId, useCustomerAccounts, useQualities } from "@/lib/data";
+import { customerStatement, parseWhole } from "@/lib/kiln-math";
+import { customerId, fetchAll, paymentId, useCustomerAccounts, useQualities, errMsg, saveCustomerRates, savedRate, useCustomerRates } from "@/lib/data";
 import { Sheet as Drawer, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Stat } from "@/components/kit";
-import { LetterRow, Sheet } from "@/components/sheet";
+import { Cell, LetterRow, Sheet } from "@/components/sheet";
 import { NewPaymentRow } from "@/views/payments";
 
 /** All sales and money for one customer (for the statement of account). */
@@ -133,6 +134,10 @@ function CustomerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                   <tbody><NewPaymentRow n={1} customers={accounts.data ?? []} fixedCustomer={id} onSaved={() => { qc.invalidateQueries(); }} /></tbody>
                 </Sheet>
               </div>
+            {!c.is_cash && <div className="space-y-1">
+              <div className="text-sm font-semibold">{t("customerRatesTitle")}</div>
+              <CustomerRates id={id} />
+            </div>}
             <div className="space-y-1">
               <div className="text-sm font-semibold">{t("statementOfAccount")}</div>
               <CustomerStatement id={id} openingDue={Number(c.opening_due)} limit={25} />
@@ -141,5 +146,48 @@ function CustomerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
         )}
       </SheetContent>
     </Drawer>
+  );
+}
+
+/** A customer's own rates (one per brick type / roray item): edit in place; blank = no fixed rate. */
+export function CustomerRates({ id }: { id: string }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const qualities = useQualities();
+  const rates = useCustomerRates();
+  const ledger = useCustomerLedger(id);
+  const items = (qualities.data ?? []).filter((x) => x.is_active && (x.kind === "nakasi" || x.unit === "load"))
+    .sort((a, b) => Number(a.unit === "load") - Number(b.unit === "load") || a.sort_order - b.sort_order);
+  const last = (qid: string) => [...(ledger.data?.lines ?? [])].reverse().find((l) => l.quality_id === qid && Number(l.rate_per_1000) > 0);
+  async function save(qid: string, raw: string) {
+    const v = raw.trim() ? parseWhole(raw) : null;
+    if (raw.trim() && (v == null || v <= 0)) return void toast.error(t("wholeNumbers"));
+    try {
+      if (await saveCustomerRates(id, [{ quality_id: qid, rate: v }], rates.data)) toast.success(t("saved"));
+    } catch (e) { toast.error(errMsg(e)); }
+    qc.invalidateQueries({ queryKey: ["customer-rates"] });
+  }
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-muted-foreground">{t("customerRatesHelp")}</p>
+      <Sheet minWidth={520} className="max-w-2xl">
+        <thead><tr><th className="rn">#</th><th>{t("brickType")}</th><th className="n w-36">{t("theirRate")}</th><th className="w-24">{t("unit")}</th><th className="n w-44">{t("lastCharged")}</th></tr></thead>
+        <tbody>
+          {items.map((q, i) => {
+            const r = savedRate(rates.data, id, q.id);
+            const l = last(q.id);
+            return (
+              <tr key={q.id}>
+                <td className="rn">{i + 1}</td>
+                <td className="font-medium">{q.name_en}</td>
+                <td className="c"><Cell numeric value={r ? String(r) : ""} placeholder={t("notSetYet")} label={`${t("theirRate")} ${q.name_en}`} onCommit={(v) => save(q.id, v)} /></td>
+                <td className="text-xs text-muted-foreground">{q.unit === "load" ? t("perLoad") : t("per1000")}</td>
+                <td className="n num text-xs text-muted-foreground">{l ? `${fmt(Number(l.rate_per_1000))} ${t("onDate")} ${fmtDate(l.entry_date)}` : "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Sheet>
+    </div>
   );
 }

@@ -7,8 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fmt, useT } from "@/lib/i18n";
-import { invoiceTotal, lineAmount, normalizeDigits, parseWhole } from "@/lib/kiln-math";
-import { errMsg, today, useLedgers, useParties, useQualities } from "@/lib/data";
+import { invoiceTotal, lineAmount, normalizeDigits, parseWhole, suggestRate } from "@/lib/kiln-math";
+import { errMsg, today, useLedgers, useParties, useQualities, saveCustomerRates, savedRate, useCustomerRates } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -42,6 +42,7 @@ export default function NewSale() {
       return data ?? [];
     },
   });
+  const custRates = useCustomerRates();
   const lastRates = useQuery({
     queryKey: ["last-rates"],
     queryFn: async () => {
@@ -101,8 +102,9 @@ export default function NewSale() {
       if (j !== i) return l;
       const next = { ...l, ...patch };
       if (patch.quality && !l.rate) {
-        const last = lastRates.data?.get(patch.quality);
-        if (last) next.rate = String(last);
+        // The customer's own rate first, else the last rate anyone was charged.
+        const r = suggestRate(savedRate(custRates.data, h.customer, patch.quality), null, lastRates.data?.get(patch.quality));
+        if (r) next.rate = String(r);
       }
       return next;
     })));
@@ -125,6 +127,7 @@ export default function NewSale() {
       if (error) throw error;
       toast.success(t("saved"));
       qc.invalidateQueries();
+      if (!isCash) await saveCustomerRates(h.customer, valid.filter((l) => l.r > 0).map((l) => ({ quality_id: l.quality, rate: l.r })), custRates.data).catch(() => 0);
       router.push(`/sales/${data as string}`);
     } catch (e) {
       toast.error(errMsg(e));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountFor, billTotals, customerStatement, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
+import { amountFor, billTotals, customerStatement, suggestRate, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
 
 describe("sale amounts (Quantity / 1000 × Rate)", () => {
   it("5,000 Awal at Rs 18,000 per 1,000 = Rs 90,000", () => expect(amountFor(5000, 18000)).toBe(90000));
@@ -137,5 +137,14 @@ describe("customer statement of account", () => {
       [{ date: "2026-11-15", amount: 100000, direction: "in", label: "P-0001" }, { date: "2026-11-21", amount: 5000, direction: "out", label: "refund" }]);
     expect(st.rows.map((r) => [r.label, r.running])).toEqual([["S-0001", 146000], ["P-0001", 46000], ["S-0002", 76000], ["refund", 81000]]);
     expect([st.debit, st.credit, st.closing]).toEqual([180000, 100000, 81000]);
+  });
+});
+
+describe("customer-specific rates", () => {
+  it("uses the customer's saved rate first, then their last rate, then anyone's", () => {
+    expect(suggestRate(17500, 18000, 19000)).toBe(17500);
+    expect(suggestRate(null, 18000, 19000)).toBe(18000);
+    expect(suggestRate(undefined, null, 19000)).toBe(19000);
+    expect(suggestRate(null, 0, null)).toBeNull();
   });
 });

@@ -7,8 +7,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT } from "@/lib/i18n";
-import { addDays, canSell, isLoad, lineAmount, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
-import { errMsg, fetchAll, myId, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
+import { addDays, canSell, isLoad, lineAmount, suggestRate, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
+import { errMsg, fetchAll, myId, saveCustomerRates, savedRate, useCustomerRates, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
 import { downloadExcel } from "@/lib/export";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -34,6 +34,7 @@ export default function SalesRegister() {
   const roray = useRoray();
   const stock = useStock();
   const accounts = useCustomerAccounts();
+  const custRates = useCustomerRates();
   const receiptsQ = useQuery({
     queryKey: ["sale-receipts", from, to],
     queryFn: () => fetchAll<Pick<Tables<"transactions">, "id" | "sale_id" | "amount" | "direction" | "entry_date">>((a, b) =>
@@ -100,9 +101,15 @@ export default function SalesRegister() {
     const qid = patch.quality_id ?? l.quality_id!;
     if (loadItem(qid) !== isLoad(l.unit)) return void toast.error(t("rorayHelp"));
     const extra = (patch.quantity ?? Number(l.quantity)) - (qid === l.quality_id ? Number(l.quantity) : 0);
-    if (!loadItem(qid) && extra > 0 && !canSell(remaining(qid), extra)) return void toast.error(`${t("notEnoughStock")}: ${typeName(qid)} — ${t("available")} ${fmt(remaining(qid))}`);
+    if (!loadItem(qid) && extra > 0 && !canSell(remaining(qid), extra)) toast.warning(`${t("stockOverWarn")}: ${typeName(qid)} — ${t("available")} ${fmt(remaining(qid))}`);
     const { error } = await supabase.from("sale_items").update(patch).eq("id", l.item_id!);
     if (error) toast.error(error.message);
+    // A rate changed on a sale becomes that customer's own rate for this type (not for Cash Sale: many buyers).
+    else if (patch.rate_per_1000 && l.customer_id && !customers.find((c) => c.party_id === l.customer_id)?.is_cash) {
+      try {
+        if (await saveCustomerRates(l.customer_id, [{ quality_id: qid, rate: patch.rate_per_1000 }], custRates.data)) toast.success(`${t("rateSavedFor")} ${custName(l.customer_id)}: ${typeName(qid)} ${fmt(patch.rate_per_1000)}`);
+      } catch (e) { toast.error(errMsg(e)); }
+    }
     refresh();
   }
   async function voidLine(l: Line) {
@@ -253,7 +260,9 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
   lastLines: Line[]; pick: { name: string; n: number }; onSaved: () => void;
 }) {
   const { t } = useT();
-  const blankLine = { type: "", qty: "", rate: "" };
+  // auto = rate was filled in for you (customer's rate / last rate); typing a rate makes it yours.
+  const blankLine = { type: "", qty: "", rate: "", auto: false };
+  const custRates = useCustomerRates();
   const blank = { date: "", customer: "", vehicle: "", driver: "", note: "", paid: "", buyer: "" };
   const [f, setF] = useState(blank);
   const [lines, setLines] = useState([blankLine]);
@@ -278,19 +287,28 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
   const gross = filled.reduce((s, l) => s + l.amount, 0);
   const ready = !!f.customer.trim() && filled.length > 0 && filled.every((l) => l.type && l.q > 0);
 
+  /** The rate a line starts with: the customer's own rate, else what they last paid, else what anyone last paid. */
+  function rateFor(type: string, party: string | null | undefined) {
+    const lastCust = party ? [...lastLines].reverse().find((x) => x.quality_id === type && x.customer_id === party && Number(x.rate_per_1000) > 0) : undefined;
+    const lastAny = [...lastLines].reverse().find((x) => x.quality_id === type && Number(x.rate_per_1000) > 0);
+    const r = suggestRate(savedRate(custRates.data, party, type), lastCust ? Number(lastCust.rate_per_1000) : null, lastAny ? Number(lastAny.rate_per_1000) : null);
+    return r == null ? "" : String(r);
+  }
   function setLine(i: number, patch: Partial<typeof blankLine>) {
     setLines((ls) => ls.map((l, j) => {
       if (j !== i) return l;
       const next = { ...l, ...patch };
-      // Pre-fill the rate this customer (or anyone) last paid for this type.
-      if (patch.type && !l.rate) {
-        const last = [...lastLines].reverse().find((x) => x.quality_id === patch.type && (!cust || x.customer_id === cust.party_id))
-          ?? [...lastLines].reverse().find((x) => x.quality_id === patch.type);
-        if (last && Number(last.rate_per_1000) > 0) next.rate = String(Number(last.rate_per_1000));
-      }
+      if (patch.rate !== undefined) next.auto = false;
+      else if (patch.type && (!l.rate || l.auto)) { next.rate = rateFor(patch.type, cust?.party_id); next.auto = true; }
       return next;
     }));
   }
+  // Customer chosen or changed: lines whose rate was filled in for you switch to this customer's rates.
+  const custKey = cust?.party_id ?? "";
+  useEffect(() => {
+    setLines((ls) => ls.map((l) => (l.type && (l.auto || !l.rate) ? { ...l, rate: rateFor(l.type, custKey || null), auto: true } : l)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [custKey, custRates.data]);
   async function customerId(): Promise<string> {
     if (cust) return cust.party_id!;
     const name = f.customer.trim().replace(/\s+/g, " ");
@@ -309,6 +327,11 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
       });
       if (error) throw error;
       if (cust?.is_cash && f.buyer.trim() && typeof saleRef === "string") await supabase.from("sales").update({ buyer_name: f.buyer.trim() }).eq("id", saleRef);
+      // The rates on this sale become the customer's own rates (Cash Sale excluded: each buyer differs).
+      if (!cust?.is_cash) {
+        const n = await saveCustomerRates(cid, filled.filter((l) => l.r > 0).map((l) => ({ quality_id: l.type, rate: l.r })), custRates.data).catch(() => 0);
+        if (n) toast.success(`${t("rateSavedFor")} ${cust?.name ?? f.customer.trim()}`);
+      }
       const bricks = filled.filter((l) => !l.load).reduce((s, l) => s + l.q, 0), loads = filled.filter((l) => l.load).reduce((s, l) => s + l.q, 0);
       toast.success(`${t("saved")} — ${bricks ? `${fmt(bricks)} ${t("bricks")}` : ""}${bricks && loads ? " + " : ""}${loads ? `${fmt(loads)} ${t("loads")}` : ""}`);
       if (filled.some((l) => l.over)) toast.warning(t("stockOverWarn"));
