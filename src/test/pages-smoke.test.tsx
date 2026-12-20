@@ -143,6 +143,7 @@ async function viewFor(path: string) {
   if (seg[0] === "vendors") return v(import("@/views/vendors"));
   if (seg[0] === "customers" && seg[1]) { nav.params = { id: seg[1] }; return v(import("@/views/customer")); }
   if (seg[0] === "stock" && seg[1] === "opening") return v(import("@/views/opening-stock"));
+  if (seg[0] === "stock" && seg[1] === "daily") return v(import("@/views/daily-stock"));
   if (seg[0] === "sales" && seg[1]) { nav.params = { id: seg[1] }; return v(import("@/views/invoice")); }
   if (seg[0] === "patheer") { const { PartyList } = await import("@/components/PartyList"); return () => <PartyList kind="patheer" />; }
   if (seg[0] === "rehra" || seg[0] === "nakasi") { const { KilnWeek } = await import("@/components/KilnWeek"); const st = seg[0]; return () => <KilnWeek stage={st} />; }
@@ -167,6 +168,7 @@ const PAGES: [string, RegExp][] = [
   [`/customers/${C1}`, /Purchase history/],
   ["/production", /Production register/],
   ["/stock/opening", /Opening quantity/],
+  ["/stock/daily", /Daily stock check/],
   ["/sales-reports", /Sales by brick type/],
   ["/sales/invoices", /Bashir/],
   ["/weekly", /Add entry for any date/],
@@ -594,6 +596,25 @@ describe("customer-specific rates", () => {
     fireEvent.blur(cell);
     await waitFor(() => expect(WRITES.some((w) => w.table === "customer_rates")).toBe(true), { timeout: 4000 });
     expect(WRITES.find((w) => w.table === "customer_rates")!.payload).toEqual([{ party_id: C1, quality_id: QA, rate: 17800 }]);
+    spy.mockRestore();
+  });
+});
+
+describe("daily stock check", () => {
+  it("lists each day's nakasi out, sold and stock left, opens a day's entries and ticks it as matched", async () => {
+    const { spy } = await mount("/stock/daily");
+    fireEvent.click(await screen.findByRole("switch", {}, { timeout: 4000 }));
+    const day = await screen.findByText("14/11/2026", {}, { timeout: 4000 });
+    const row = day.closest("tr")!;
+    expect(row.textContent).toContain("4,321"); // production-register entry, no worker
+    expect(row.textContent).toContain("10,000"); // sold under the old "Awal" sale name → Awal stock
+    expect(row.textContent).toContain("24,321"); // 30,000 out on 13/11, then +4,321 − 10,000
+    expect(screen.getByText("13/11/2026").closest("tr")!.textContent).toContain("30,000"); // rehra loads are not counted
+    fireEvent.click(row.querySelector("button")!);
+    expect(await screen.findByText("S-0001")).toBeInTheDocument();
+    expect(screen.getAllByText("ABC-1").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText("Matched 2026-11-14"));
+    expect(screen.getByText("1 / 2")).toBeInTheDocument();
     spy.mockRestore();
   });
 });

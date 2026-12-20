@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountFor, billTotals, customerStatement, suggestRate, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize } from "@/lib/kiln-math";
+import { amountFor, billTotals, customerStatement, suggestRate, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize, dailyStock, type StockMove } from "@/lib/kiln-math";
 
 describe("sale amounts (Quantity / 1000 × Rate)", () => {
   it("5,000 Awal at Rs 18,000 per 1,000 = Rs 90,000", () => expect(amountFor(5000, 18000)).toBe(90000));
@@ -146,5 +146,37 @@ describe("customer-specific rates", () => {
     expect(suggestRate(null, 18000, 19000)).toBe(18000);
     expect(suggestRate(undefined, null, 19000)).toBe(19000);
     expect(suggestRate(null, 0, null)).toBeNull();
+  });
+});
+
+describe("daily stock check", () => {
+  const moves: StockMove[] = [
+    { date: "2026-10-31", type: "D", adjusted: 20_000 },
+    { date: "2026-11-02", type: "D", produced: 5_000 },
+    { date: "2026-11-02", type: "D", sold: 3_000 },
+    { date: "2026-11-02", type: "T", produced: 1_000 },
+    { date: "2026-11-05", type: "D", sold: 2_000 },
+    { date: "2026-11-05", type: "D", adjusted: -500 },
+    { date: "2026-12-01", type: "D", produced: 9_999 },
+  ];
+  it("starts from everything before the period and runs a balance day by day", () => {
+    const r = dailyStock(moves, "2026-11-01", "2026-11-30", ["D"]);
+    expect(r.start).toBe(20_000);
+    expect(r.days).toEqual([
+      { date: "2026-11-02", produced: 5_000, sold: 3_000, adjusted: 0, balance: 22_000 },
+      { date: "2026-11-05", produced: 0, sold: 2_000, adjusted: -500, balance: 19_500 },
+    ]);
+    expect([r.produced, r.sold, r.adjusted, r.end]).toEqual([5_000, 5_000, -500, 19_500]);
+  });
+  it("all types together, and all time ends at the same figure as the stock summary", () => {
+    expect(dailyStock(moves, "2026-11-01", "2026-11-30").days[0]).toMatchObject({ produced: 6_000, balance: 23_000 });
+    const all = dailyStock(moves, "1900-01-01", "2999-12-31", ["D"]);
+    expect(all.start).toBe(0);
+    expect(all.end).toBe(stockRow({ opening: 20_000, produced: 14_999, sold: 5_000, adjusted: -500 }).remaining);
+  });
+  it("a period with no movement keeps the stock it started with", () => {
+    const r = dailyStock(moves, "2026-11-10", "2026-11-20", ["D"]);
+    expect(r.days).toEqual([]);
+    expect(r.end).toBe(r.start);
   });
 });

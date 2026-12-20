@@ -101,6 +101,7 @@ export default function StockPage() {
       <div className="no-print flex flex-wrap gap-2">
         <Link href="/stock/opening" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">{t("openingStock")}</Link>
         <Link href="/production" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">{t("productionRegister")}</Link>
+        <Link href="/stock/daily" className="inline-flex h-9 items-center rounded-md border border-primary bg-card px-3 text-sm font-medium text-primary">{t("dailyCheck")}</Link>
         <Link href="/sales" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">{t("salesRegister")}</Link>
       </div>
 

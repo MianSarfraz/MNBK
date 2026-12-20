@@ -15,7 +15,7 @@ type NavItem = { href: string; k: Key };
 const GROUPS: { title: string; items: NavItem[] }[] = [
   { title: "Sales & stock", items: [
     { href: "/dashboard", k: "dashboard" }, { href: "/sales", k: "salesRegister" }, { href: "/payments", k: "paymentsRegister" },
-    { href: "/customers", k: "customers" }, { href: "/stock", k: "stockSummary" }, { href: "/production", k: "productionRegister" },
+    { href: "/customers", k: "customers" }, { href: "/stock", k: "stockSummary" }, { href: "/production", k: "productionRegister" }, { href: "/stock/daily", k: "dailyCheck" },
     { href: "/stock/opening", k: "openingStock" }, { href: "/sales-reports", k: "salesReports" }, { href: "/sales/bill", k: "invoiceGenerator" }, { href: "/sales/invoices", k: "invoices" },
   ] },
   { title: "Kiln work", items: [...(PATHEER ? [{ href: "/weekly", k: "weekly" as Key }] : []), { href: "/rehra", k: "rehra" }, { href: "/gair", k: "gairCheck" }, { href: "/nakasi", k: "nakasi" }, ...(PATHEER ? [{ href: "/patheer", k: "patheer" as Key }] : []), { href: "/people/employee", k: "employees" }] },

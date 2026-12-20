@@ -506,3 +506,34 @@ export function summarize<T extends { quantity: number; amount: number }>(rows: 
   }
   return [...m.values()];
 }
+
+// ---------- Daily stock check (match the app against the written nakasi / sales registers) ----------
+export type StockMove = { date: string; type: string; produced?: number; sold?: number; adjusted?: number };
+export type StockDay = { date: string; produced: number; sold: number; adjusted: number; balance: number };
+
+/**
+ * Day-by-day stock for the chosen brick types (null = all) between from and to (inclusive): one row per day that had
+ * nakasi output, sales or a correction, each with the stock left at the end of that day. Same formula as stockRow /
+ * finished_stock (opening and corrections are "adjusted"), so the last balance equals the Stock summary's remaining.
+ */
+export function dailyStock(moves: StockMove[], from: string, to: string, types: string[] | null = null) {
+  const pick = types ? new Set(types) : null;
+  const days = new Map<string, StockDay>();
+  let before = 0;
+  for (const m of moves) {
+    if (pick && !pick.has(m.type)) continue;
+    const net = (m.produced ?? 0) - (m.sold ?? 0) + (m.adjusted ?? 0);
+    if (m.date < from) { before += net; continue; }
+    if (m.date > to) continue;
+    const d = days.get(m.date) ?? { date: m.date, produced: 0, sold: 0, adjusted: 0, balance: 0 };
+    d.produced += m.produced ?? 0;
+    d.sold += m.sold ?? 0;
+    d.adjusted += m.adjusted ?? 0;
+    days.set(m.date, d);
+  }
+  let balance = before;
+  const rows = [...days.values()].sort((a, b) => a.date.localeCompare(b.date));
+  for (const r of rows) r.balance = balance += r.produced - r.sold + r.adjusted;
+  const sum = (k: "produced" | "sold" | "adjusted") => rows.reduce((s, r) => s + r[k], 0);
+  return { start: before, days: rows, produced: sum("produced"), sold: sum("sold"), adjusted: sum("adjusted"), end: balance };
+}
