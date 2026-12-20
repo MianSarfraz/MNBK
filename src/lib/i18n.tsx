@@ -56,6 +56,7 @@ const dict = {
   brickType: "Brick type",
   allTypes: "All brick types",
   dailyCheck: "Daily stock check",
+  allSalesExcel: "All sales (Excel)",
   dailyCheckHelp: "One row per day: bricks out of nakasi, bricks sold and stock left. Compare each day with your written nakasi and sales registers and tick it when it matches.",
   dailyCheckTip: "Tip: compare day totals first. Only open the entries of days that don't match. Ticks are saved on this device.",
   dailyEmpty: "No nakasi, sales or corrections in this period.",

@@ -8,8 +8,10 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT } from "@/lib/i18n";
 import { addDays, canSell, isLoad, lineAmount, suggestRate, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
-import { errMsg, fetchAll, myId, saveCustomerRates, savedRate, useCustomerRates, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
+import { errMsg, fetchAll, myId, saveCustomerRates, savedRate, useCustomerRates, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useQualities, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
 import { downloadExcel } from "@/lib/export";
+import { salesWorkbook, type SaleRow } from "@/lib/sales-export";
+import { BUSINESS } from "@/lib/business";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmButton } from "@/components/ConfirmButton";
@@ -32,6 +34,7 @@ export default function SalesRegister() {
   const linesQ = useSaleLines(from, to);
   const types = useBrickTypes();
   const roray = useRoray();
+  const allQualities = useQualities();
   const stock = useStock();
   const accounts = useCustomerAccounts();
   const custRates = useCustomerRates();
@@ -129,13 +132,33 @@ export default function SalesRegister() {
     refresh();
   }
 
+  // Excel: old sale names count as the brick type they are linked to; cash sales show the buyer, e.g. "Cash Sale (Ali)".
+  function xlsRows(ls: Line[]): SaleRow[] {
+    const all = allQualities.data ?? [];
+    return ls.map((l) => {
+      const q = all.find((x) => x.id === l.quality_id);
+      const st = q && q.kind === "sale" && q.stock_quality_id ? all.find((x) => x.id === q.stock_quality_id) ?? q : q;
+      return {
+        date: l.entry_date!, saleNo: saleId(l.invoice_no), customer: saleName(custName(l.customer_id), l.buyer_name),
+        type: st?.name_en ?? typeName(l.quality_id), typeOrder: st?.sort_order ?? 999, quantity: Number(l.quantity), load: isLoad(l.unit),
+        rate: Number(l.rate_per_1000), amount: Number(l.amount), vehicle: l.vehicle_no ?? "", driver: l.driver_name ?? "", note: l.note ?? "",
+      };
+    });
+  }
   function exportXls() {
-    downloadExcel(`sales-${allTime ? "all" : month.slice(0, 7)}`, [{ name: "Sales Register", rows: [
-      ["Sale ID", "Date", "Customer", "Brick type", "Quantity", "Unit", "Rate", "Amount", "Paid at sale", "Vehicle", "Driver", "Notes"],
-      ...lines.map((l) => [saleId(l.invoice_no), l.entry_date, custName(l.customer_id), typeName(l.quality_id), Number(l.quantity), isLoad(l.unit) ? "per load" : "per 1000", Number(l.rate_per_1000), Number(l.amount),
-        paidAtSale.get(l.sale_id!) ?? 0, l.vehicle_no ?? "", l.driver_name ?? "", l.note ?? ""]),
-      [], ["", "", "", "Total bricks", totalQty, "", "", totalAmt], ["", "", "", "Roray loads", totalLoads],
-    ] }]);
+    downloadExcel(`sales-${allTime ? "all" : month.slice(0, 7)}`, salesWorkbook(xlsRows(lines), allTime ? today() : (monthEnd(month) < today() ? monthEnd(month) : today()), BUSINESS.name));
+  }
+  const [exporting, setExporting] = useState(false);
+  async function exportAll() {
+    setExporting(true);
+    try {
+      const all = await fetchAll<Line>((a, b) => supabase.from("sale_lines").select("*").order("entry_date").order("invoice_no").range(a, b));
+      downloadExcel(`all-sales-up-to-${today()}`, salesWorkbook(xlsRows(all), today(), BUSINESS.name));
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setExporting(false);
+    }
   }
 
   let prevSale = "";
@@ -147,6 +170,7 @@ export default function SalesRegister() {
           🧾 {picked.length ? `${t("makeInvoice")} (${picked.length})` : t("invoiceGenerator")}</Link>
         <Link href="/sales/new" className="inline-flex h-9 items-center rounded-md border bg-card px-3 text-sm">{t("multiTypeInvoice")}</Link>
         <Button variant="outline" size="sm" onClick={exportXls}>Excel</Button>
+        <Button size="sm" onClick={exportAll} disabled={exporting}>{exporting ? "…" : t("allSalesExcel")}</Button>
         <Button variant="outline" size="sm" onClick={() => window.print()}>{t("print")}</Button>
       </>} />
 
