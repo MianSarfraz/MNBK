@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountFor, billTotals, customerStatement, suggestRate, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, customerAccount, invoiceTotal, periodKey, stockRow, summarize, dailyStock, type StockMove } from "@/lib/kiln-math";
+import { amountFor, billTotals, customerStatement, suggestRate, landedRate, parseQtyMilli, purchaseAmount, supplierAccount, canSell, gairCheck, kilnByWeek, kachaStore, lineAmount, parseLoads, parseQty, customerAccount, invoiceTotal, periodKey, stockRow, summarize, dailyStock, type StockMove } from "@/lib/kiln-math";
 
 describe("sale amounts (Quantity / 1000 × Rate)", () => {
   it("5,000 Awal at Rs 18,000 per 1,000 = Rs 90,000", () => expect(amountFor(5000, 18000)).toBe(90000));
@@ -66,6 +66,33 @@ describe("roray (broken bricks) sold by the load", () => {
   it("an invoice mixing bricks and roray counts bricks and loads separately", () => {
     expect(invoiceTotal([{ quantity: 1000, rate_per_1000: 18000 }, { quantity: 3, rate_per_1000: 1500, unit: "load" }])).toEqual(
       { gross: 22500, discount: 0, delivery: 0, total: 22500, bricks: 1000, loads: 3 });
+  });
+});
+
+describe("part loads of roray (0.5 = half a load)", () => {
+  it("half a trolley at Rs 8,000 a load = Rs 4,000", () => expect(lineAmount(0.5, 8000, "load")).toBe(4000));
+  it("1.5 loads at 6,500 = 9,750; odd rupee rounds half-up", () => {
+    expect(lineAmount(1.5, 6500, "load")).toBe(9750);
+    expect(lineAmount(0.5, 8001, "load")).toBe(4001);
+  });
+  it("loads add up exactly in an invoice", () => {
+    expect(invoiceTotal([{ quantity: 0.5, rate_per_1000: 8000, unit: "load" }, { quantity: 1.5, rate_per_1000: 1500, unit: "load" }, { quantity: 0.1, rate_per_1000: 100, unit: "load" }, { quantity: 0.2, rate_per_1000: 100, unit: "load" }]))
+      .toMatchObject({ gross: 4000 + 2250 + 10 + 20, loads: 2.3, bricks: 0 });
+  });
+  it("bricks stay whole; more than two decimals is refused", () => {
+    expect(() => invoiceTotal([{ quantity: 1000.5, rate_per_1000: 18000 }])).toThrow();
+    expect(() => lineAmount(0.125, 8000, "load")).toThrow();
+  });
+  it("reading what was typed", () => {
+    expect(parseLoads("0.5")).toBe(0.5);
+    expect(parseLoads(".5")).toBe(0.5);
+    expect(parseLoads("۱٫۵")).toBe(1.5);
+    expect(parseLoads("2")).toBe(2);
+    expect(parseLoads("0.125")).toBeNull();
+    expect(parseLoads("")).toBeNull();
+    expect(parseQty("0.5", "load")).toBe(0.5);
+    expect(parseQty("3000.5", "thousand")).toBeNull();
+    expect(parseQty("3,000", "thousand")).toBe(3000);
   });
 });
 

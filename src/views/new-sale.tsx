@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fmt, useT } from "@/lib/i18n";
-import { invoiceTotal, lineAmount, normalizeDigits, parseWhole, suggestRate } from "@/lib/kiln-math";
+import { invoiceTotal, lineAmount, normalizeDecimal, normalizeDigits, parseQty, parseWhole, suggestRate } from "@/lib/kiln-math";
 import { errMsg, today, useLedgers, useParties, useQualities, saveCustomerRates, savedRate, useCustomerRates } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,7 +63,7 @@ export default function NewSale() {
   const saleQualities = (qualities.data ?? []).filter((q) => q.kind === "nakasi" && q.is_active).sort((a, b) => a.sort_order - b.sort_order);
   const rorayItems = (qualities.data ?? []).filter((q) => q.kind === "sale" && q.unit === "load" && q.is_active).sort((a, b) => a.sort_order - b.sort_order);
   const qById = new Map((qualities.data ?? []).map((q) => [q.id, q]));
-  const parsed = lines.map((l) => ({ ...l, q: parseWhole(l.qty) ?? 0, r: parseWhole(l.rate) ?? 0, unit: qById.get(l.quality)?.unit ?? "thousand" }));
+  const parsed = lines.map((l) => { const unit = qById.get(l.quality)?.unit ?? "thousand"; return { ...l, q: parseQty(l.qty, unit) ?? 0, r: parseWhole(l.rate) ?? 0, unit }; });
   // Rate may be left blank and filled in later; quantity is needed.
   const valid = parsed.filter((l) => l.quality && l.q > 0);
   const discount = parseWhole(h.discount) ?? 0;
@@ -97,7 +97,7 @@ export default function NewSale() {
   const newBalance = totals.ok ? prevBalance - totals.total + paidNow : prevBalance;
 
   function setLine(i: number, raw: Partial<Line>) {
-    const patch = { ...raw, ...(raw.qty !== undefined ? { qty: normalizeDigits(raw.qty) } : {}), ...(raw.rate !== undefined ? { rate: normalizeDigits(raw.rate) } : {}) };
+    const patch = { ...raw, ...(raw.qty !== undefined ? { qty: normalizeDecimal(raw.qty) } : {}), ...(raw.rate !== undefined ? { rate: normalizeDigits(raw.rate) } : {}) };
     setLines((prev) => withBlankLast(prev.map((l, j) => {
       if (j !== i) return l;
       const next = { ...l, ...patch };
@@ -170,7 +170,7 @@ export default function NewSale() {
                   <td className="c"><select className="cell" value={l.quality} onChange={(e) => setLine(i, { quality: e.target.value })} aria-label={`${t("quality")} ${i + 1}`}>
                     <option value="">{blank && last ? `+ ${t("addLine")}…` : "—"}</option><TypeOptions types={saleQualities} roray={rorayItems} />
                   </select></td>
-                  <td className="c"><input className="cell n num" inputMode="numeric" placeholder={l.unit === "load" ? t("loads") : "0"} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} aria-label={`${t("quantityBricks")} ${i + 1}`} /></td>
+                  <td className="c"><input className="cell n num" inputMode={l.unit === "load" ? "decimal" : "numeric"} placeholder={l.unit === "load" ? t("loadsHint") : "0"} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} aria-label={`${t("quantityBricks")} ${i + 1}`} /></td>
                   <td className="c"><input className="cell n num" inputMode="numeric" placeholder={l.unit === "load" ? t("perLoad") : "0"} value={l.rate} onChange={(e) => setLine(i, { rate: e.target.value })} aria-label={`${t("rate")} ${i + 1}`} /></td>
                   <td className="n num font-semibold">{l.q > 0 ? (l.r > 0 ? fmt(lineAmount(l.q, l.r, l.unit)) : <span className="text-[11px] font-normal text-muted-foreground">{t("rateLater")}</span>) : ""}</td>
                   <td className="px-1">{!(blank && last) && <Button variant="outline" size="sm" className="h-7" onClick={() => setLines(lines.filter((_, j) => j !== i))}>×</Button>}</td>

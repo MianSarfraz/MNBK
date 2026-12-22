@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { fmt, fmtDate, useT, type Key } from "@/lib/i18n";
-import { addDays, normalizeDigits, weekStart } from "@/lib/kiln-math";
+import { addDays, normalizeDecimal, normalizeDigits, weekStart } from "@/lib/kiln-math";
 import { seasonForDate, today, useOwners, useSeasons } from "@/lib/data";
 
 export function Field({ label, children, className, hint }: { label: ReactNode; children: ReactNode; className?: string; hint?: ReactNode }) {
@@ -24,13 +24,13 @@ export function Select({ className, ...p }: SelectHTMLAttributes<HTMLSelectEleme
 }
 
 /** Big whole-number input. Accepts Urdu digits from phone keyboards. */
-export function NumInput({ value, onChange, allowNegative, className, ...p }: {
-  value: string; onChange: (v: string) => void; allowNegative?: boolean; className?: string;
+export function NumInput({ value, onChange, allowNegative, decimal, className, ...p }: {
+  value: string; onChange: (v: string) => void; allowNegative?: boolean; decimal?: boolean; className?: string;
   placeholder?: string; disabled?: boolean; required?: boolean; autoFocus?: boolean; id?: string;
 }) {
   return (
-    <Input {...p} className={cn("num h-10 text-lg", className)} inputMode="numeric" value={value}
-      onChange={(e) => onChange(normalizeDigits(e.target.value, allowNegative))} />
+    <Input {...p} className={cn("num h-10 text-lg", className)} inputMode={decimal ? "decimal" : "numeric"} value={value}
+      onChange={(e) => onChange(decimal ? normalizeDecimal(e.target.value) : normalizeDigits(e.target.value, allowNegative))} />
   );
 }
 

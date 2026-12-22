@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
-import { canSell, isLoad, lineAmount, parseWhole } from "@/lib/kiln-math";
+import { canSell, isLoad, lineAmount, parseQty, parseWhole } from "@/lib/kiln-math";
 import { deleteVia, errMsg, fetchAll, myId, today, useBrickTypes, useExpenseCategories, useRoray, useStock, useSupplierAccounts } from "@/lib/data";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -223,7 +223,7 @@ function VendorSales({ vendorId, onChange }: { vendorId: string; onChange: () =>
               <td className="rn">{i + 1}</td>
               <td className="c"><Cell type="date" value={l.entry_date!} onCommit={async (v) => { if (!v) return; const { error } = await supabase.from("sales").update({ entry_date: v }).eq("id", l.sale_id!); if (error) toast.error(error.message); onChange(); }} /></td>
               <td className="px-2">{typeName(l.quality_id)}{isLoad(l.unit) && <span className="ms-1 text-[10px] text-muted-foreground">({t("perLoad")})</span>}</td>
-              <td className="c"><Cell numeric value={String(Number(l.quantity))} onCommit={(v) => { const n = parseWhole(v); if (n && n > 0) updateItem(l.item_id!, { quantity: n }); }} /></td>
+              <td className="c"><Cell numeric value={String(Number(l.quantity))} onCommit={(v) => { const n = parseQty(v, l.unit); if (n && n > 0) updateItem(l.item_id!, { quantity: n }); }} /></td>
               <td className="c"><Cell numeric value={String(Number(l.rate_per_1000))} onCommit={(v) => { const n = parseWhole(v || "0"); if (n != null && n >= 0) updateItem(l.item_id!, { rate_per_1000: n }); }} /></td>
               <td className="n num font-semibold">{fmt(Number(l.amount))}</td>
               <td className="c"><Cell value={l.note ?? ""} placeholder="—" onCommit={async (v) => { await supabase.from("sales").update({ note: v.trim() || null }).eq("id", l.sale_id!); onChange(); }} /></td>
@@ -247,7 +247,7 @@ function NewVendorSaleRow({ n, vendorId, types, roray, left, onSaved }: {
   const [me, setMe] = useState("");
   useEffect(() => { myId().then(setMe).catch(() => {}); }, []);
   const byLoad = roray.some((x) => x.id === f.type);
-  const qty = parseWhole(f.qty) ?? 0;
+  const qty = parseQty(f.qty, byLoad ? "load" : "thousand") ?? 0;
   const rate = parseWhole(f.rate) ?? 0;
   const over = !!f.type && !byLoad && qty > 0 && !canSell(left(f.type), qty);
   async function save() {
@@ -276,7 +276,7 @@ function NewVendorSaleRow({ n, vendorId, types, roray, left, onSaved }: {
       <td className="c"><input className="cell" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} aria-label={t("date")} /></td>
       <td className="c"><select className="cell" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} aria-label={t("brickType")}>
         <option value="">{t("brickType")}…</option><TypeOptions types={types} roray={roray} left={left} /></select></td>
-      <td className={`c ${over ? "warn" : ""}`}><input className={`cell n num ${over ? "bad" : ""}`} inputMode="numeric" placeholder={byLoad ? t("loads") : "0"} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} onKeyDown={enter} aria-label={t("quantityCol")} /></td>
+      <td className={`c ${over ? "warn" : ""}`}><input className={`cell n num ${over ? "bad" : ""}`} inputMode={byLoad ? "decimal" : "numeric"} placeholder={byLoad ? t("loadsHint") : "0"} value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} onKeyDown={enter} aria-label={t("quantityCol")} /></td>
       <td className="c"><input className="cell n num" inputMode="numeric" placeholder={byLoad ? t("perLoad") : t("rateLater")} value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} onKeyDown={enter} aria-label={t("rateCol")} /></td>
       <td className="n num font-semibold">{qty > 0 && rate > 0 ? fmt(lineAmount(qty, rate, byLoad ? "load" : "thousand")) : ""}</td>
       <td className="c"><input className="cell" placeholder={t("note")} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} onKeyDown={enter} /></td>

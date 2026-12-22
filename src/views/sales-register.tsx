@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { fmt, fmtDate, fmtMonth, useT } from "@/lib/i18n";
-import { addDays, canSell, isLoad, lineAmount, suggestRate, monthEnd, monthStart, parseWhole } from "@/lib/kiln-math";
+import { addDays, canSell, isLoad, lineAmount, suggestRate, monthEnd, monthStart, parseQty, parseWhole } from "@/lib/kiln-math";
 import { errMsg, fetchAll, myId, saveCustomerRates, savedRate, useCustomerRates, saleId, saleName, today, useBrickTypes, useCustomerAccounts, useQualities, useRoray, useSaleLines, useStock, useSupplierAccounts } from "@/lib/data";
 import { downloadExcel } from "@/lib/export";
 import { salesWorkbook, type SaleRow } from "@/lib/sales-export";
@@ -253,7 +253,7 @@ export default function SalesRegister() {
                     {isLoad(l.unit) ? <TypeOptions types={[]} roray={roray.data ?? []} /> : <TypeOptions types={types.data ?? []} roray={[]} />}
                   </select>
                 </td>
-                <td className="c" title={isLoad(l.unit) ? t("loads") : t("bricks")}><Cell numeric value={String(Number(l.quantity))} label={`${saleId(l.invoice_no)} ${t("quantityCol")}`} onCommit={(v) => { const n = parseWhole(v); if (n && n > 0) updateItem(l, { quantity: n }); }} /></td>
+                <td className="c" title={isLoad(l.unit) ? t("loads") : t("bricks")}><Cell numeric value={String(Number(l.quantity))} label={`${saleId(l.invoice_no)} ${t("quantityCol")}`} onCommit={(v) => { const n = parseQty(v, l.unit); if (n && n > 0) updateItem(l, { quantity: n }); else toast.error(isLoad(l.unit) ? t("loadsInvalid") : t("incompleteLine")); }} /></td>
                 <td className="c" title={isLoad(l.unit) ? t("perLoad") : t("per1000")}><Cell numeric value={String(Number(l.rate_per_1000))} onCommit={(v) => { const n = parseWhole(v || "0"); if (n != null && n >= 0) updateItem(l, { rate_per_1000: n }); }} /></td>
                 <td className="n num font-semibold">{Number(l.rate_per_1000) > 0 ? fmt(Number(l.amount)) : <span className="text-[11px] font-normal text-warning-foreground">{t("rateLater")}</span>}</td>
                 <td className="c">{firstOfSale ? <Cell numeric value={String(paidAtSale.get(l.sale_id!) ?? 0)} label={`${saleId(l.invoice_no)} ${t("paidAtSale")}`}
@@ -301,9 +301,9 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
   const isNew = !!f.customer.trim() && !cust;
   const byLoad = (qid: string) => roray.some((q) => q.id === qid);
   const parsed = lines.map((l) => {
-    const qty = parseWhole(l.qty) ?? 0, rate = parseWhole(l.rate) ?? 0, load = byLoad(l.type);
+    const load = byLoad(l.type), qty = parseQty(l.qty, load ? "load" : "thousand") ?? 0, rate = parseWhole(l.rate) ?? 0;
     // Stock warning only (never blocks): bricks of the same type across lines count together.
-    const sameType = lines.filter((x) => x.type === l.type).reduce((s, x) => s + (parseWhole(x.qty) ?? 0), 0);
+    const sameType = lines.filter((x) => x.type === l.type).reduce((s, x) => s + (parseQty(x.qty, load ? "load" : "thousand") ?? 0), 0);
     const over = !!l.type && !load && qty > 0 && !canSell(remaining(l.type), sameType);
     return { ...l, q: qty, r: rate, load, over, amount: qty > 0 ? lineAmount(qty, rate, load ? "load" : "thousand") : 0 };
   });
@@ -401,7 +401,7 @@ function NewSaleRow({ n, customers, types, roray, remaining, lastLines, pick, on
         <td className="c"><select className="cell" value={l.type} onChange={(e) => setLine(i, { type: e.target.value })} aria-label={t("brickType")}>
           <option value="">{t("brickType")}…</option><TypeOptions types={types} roray={roray} left={remaining} />
         </select></td>
-        <td className={`c ${l.over ? "warn" : ""}`}><input ref={i === 0 ? qtyRef : undefined} className={`cell n num ${l.over ? "bad" : ""}`} inputMode="numeric" placeholder={l.load ? t("loads") : "0"} value={l.qty}
+        <td className={`c ${l.over ? "warn" : ""}`}><input ref={i === 0 ? qtyRef : undefined} className={`cell n num ${l.over ? "bad" : ""}`} inputMode={l.load ? "decimal" : "numeric"} placeholder={l.load ? t("loadsHint") : "0"} value={l.qty}
           onChange={(e) => setLine(i, { qty: e.target.value })} onKeyDown={enter} aria-label={t("quantityCol")}
           title={l.over ? `${t("stockOverWarn")}: ${t("available")} ${fmt(remaining(l.type))}` : undefined} /></td>
         <td className="c"><input className="cell n num" inputMode="numeric" placeholder={l.load ? t("perLoad") : t("rateLater")} value={l.rate} onChange={(e) => setLine(i, { rate: e.target.value })} onKeyDown={enter} aria-label={t("rateCol")} /></td>

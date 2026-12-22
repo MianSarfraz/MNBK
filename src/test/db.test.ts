@@ -71,7 +71,7 @@ describe("the eight scenarios", () => {
     await sell("Imran urf polu", "Awal", 10000, 18000);
     expect((await stock("Awal")).balance).toBe(60000);
     expect(await account("Imran urf polu")).toMatchObject({ bricks: 10000, purchases: 180000, outstanding: 180000 });
-    const lines = await q(`select quantity, amount from sale_lines where customer_id=$1`, [await customer("Imran urf polu")]);
+    const lines = await q(`select quantity::float8 as quantity, amount from sale_lines where customer_id=$1`, [await customer("Imran urf polu")]);
     expect(lines).toEqual([{ quantity: 10000, amount: 180000 }]);
   });
   it("4 — payment of 100,000 from Imran lowers what he owes by 100,000", async () => {
@@ -120,7 +120,7 @@ describe("the eight scenarios", () => {
     await q(`insert into parties (kind, name, created_by) values ('customer', 'Roray Buyer', $1)`, [U]);
     const items = JSON.stringify([{ quality_id: await roray("Trali Roray"), quantity: 2, rate_per_1000: 6500 }, { quality_id: await type("Awal"), quantity: 1000, rate_per_1000: 18000 }]);
     const sid = (await one<{ id: string }>(`select public.create_sale('2026-11-21', $1, null, null, 0, 0, null, $2::jsonb, 0, 'cash', null) as id`, [await customer("Roray Buyer"), items])).id;
-    expect(await one(`select gross, bricks, loads from sale_totals where sale_id=$1`, [sid])).toEqual({ gross: 13000 + 18000, bricks: 1000, loads: 2 });
+    expect(await one(`select gross, bricks, loads::float8 as loads from sale_totals where sale_id=$1`, [sid])).toEqual({ gross: 13000 + 18000, bricks: 1000, loads: 2 });
     expect(await account("Roray Buyer")).toMatchObject({ purchases: 31000, bricks: 1000, outstanding: 31000 });
     const line = await one(`select amount, unit from sale_lines where sale_id=$1 and unit='load'`, [sid]);
     expect(line).toEqual({ amount: 13000, unit: "load" });
@@ -134,6 +134,18 @@ describe("the eight scenarios", () => {
     expect(await q(`select amount from transactions where sale_id=$1 and deleted_at is null`, [nid])).toEqual([{ amount: 4000 }]);
     await q(`update transactions set deleted_at=now() where sale_id=$1`, [nid]);
     await q(`update sales set deleted_at=now() where id=$1`, [nid]);
+  });
+  it("roray can be sold in half loads; bricks must stay whole", async () => {
+    const trali = (await one<{ id: string }>(`select id from qualities where kind='sale' and name_en='Trali Roray'`)).id;
+    await q(`insert into parties (kind, name, created_by) values ('customer', 'Half Load Buyer', $1)`, [U]);
+    const items = JSON.stringify([{ quality_id: trali, quantity: 0.5, rate_per_1000: 8001 }, { quality_id: trali, quantity: 1.5, rate_per_1000: 6500 }]);
+    const sid = (await one<{ id: string }>(`select public.create_sale('2026-11-21', $1, null, null, 0, 0, null, $2::jsonb, 0, 'cash', null) as id`, [await customer("Half Load Buyer"), items])).id;
+    const tot = await one<{ gross: number; loads: string }>(`select gross, loads::text from sale_totals where sale_id=$1`, [sid]);
+    expect(tot).toEqual({ gross: 4001 + 9750, loads: "2.00" });
+    expect(await q(`select amount from sale_lines where sale_id=$1 order by amount`, [sid])).toEqual([{ amount: 4001 }, { amount: 9750 }]);
+    expect(await account("Half Load Buyer")).toMatchObject({ purchases: 13751, outstanding: 13751 });
+    await expect(q(`insert into sale_items (sale_id, quality_id, quantity, rate_per_1000, created_by) values ($1, $2, 1000.5, 18000, $3)`, [sid, await type("Awal"), U])).rejects.toThrow(/whole number/);
+    await q(`update sales set deleted_at=now() where id=$1`, [sid]);
   });
   it("a sale can be saved without a rate (filled in later); it shows Rs 0 until then", async () => {
     const sid = await sell("Rana Shani", "Awal", 500, 0);
@@ -482,13 +494,13 @@ describe("customer-specific rates", () => {
     await sale("2026-11-01", 17000);
     await sale("2026-11-20", 18500); // most recent
     await sale("2026-11-10", 17500);
-    const before = (await old.query(`select id, quantity, rate_per_1000 from sale_items order by id`)).rows;
+    const before = (await old.query(`select id, quantity::float8 as quantity, rate_per_1000 from sale_items order by id`)).rows;
     await old.exec(`reset role`);
     await old.exec(SETUP);
     await old.exec(SETUP); // re-running doesn't redo or duplicate it
     const rates = (await old.query<{ rate: number }>(`select rate from customer_rates where party_id = $1 and quality_id = $2`, [c, awal])).rows;
     expect(rates.map((r) => Number(r.rate))).toEqual([18500]);
-    expect((await old.query(`select id, quantity, rate_per_1000 from sale_items order by id`)).rows).toEqual(before);
+    expect((await old.query(`select id, quantity::float8 as quantity, rate_per_1000 from sale_items order by id`)).rows).toEqual(before);
   }, 60_000);
   it("one rate per customer per type: saving again updates it, and the change is in the audit log", async () => {
     const rana = await customer("Rana Shani");

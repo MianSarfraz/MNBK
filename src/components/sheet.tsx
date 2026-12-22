@@ -85,7 +85,7 @@ export function Cell({ value, onCommit, numeric, type = "text", list, placeholde
   useEffect(() => setV(shown), [shown]);
   return (
     <input className={cn("cell", numeric && "n num", dim && "dim", bad && "bad", className)} type={type} list={list} value={v}
-      placeholder={placeholder} disabled={disabled} aria-label={label} inputMode={numeric ? "numeric" : undefined}
+      placeholder={placeholder} disabled={disabled} aria-label={label} inputMode={numeric ? "decimal" : undefined}
       onFocus={(e) => type !== "date" && e.currentTarget.select()}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => { if (v !== shown) onCommit(numeric ? v.replace(/,/g, "") : v); }} />

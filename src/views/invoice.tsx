@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { fmt, fmtDate, useT } from "@/lib/i18n";
-import { invoiceTotal, isLoad, lineAmount, parseWhole } from "@/lib/kiln-math";
+import { invoiceTotal, isLoad, lineAmount, normalizeDecimal, parseQty, parseWhole } from "@/lib/kiln-math";
 import { errMsg, myId, saleName, today, useBrickTypes, useParties, useLedgers, useOwners, useQualities, useRoray } from "@/lib/data";
 import { TypeOptions } from "@/views/sales-register";
 import { Button } from "@/components/ui/button";
@@ -131,7 +131,7 @@ export default function InvoicePage() {
             {items.map((i) => (
               <tr key={i.id} className="border-b">
                 <td className="p-1">{qName(i.quality_id)}{isLoad(unitOf(i.quality_id)) && <span className="ms-1 text-xs text-muted-foreground">({t("perLoad")})</span>}</td>
-                <td className="num p-1 text-center">{edit ? <EditNum value={Number(i.quantity)} onSave={(v) => update("sale_items", i.id, { quantity: v })} /> : fmt(Number(i.quantity))}</td>
+                <td className="num p-1 text-center">{edit ? <EditNum value={Number(i.quantity)} unit={unitOf(i.quality_id)} onSave={(v) => update("sale_items", i.id, { quantity: v })} /> : fmt(Number(i.quantity))}</td>
                 <td className="num p-1 text-center">{edit ? <EditNum value={Number(i.rate_per_1000)} onSave={(v) => update("sale_items", i.id, { rate_per_1000: v })} /> : fmt(Number(i.rate_per_1000))}</td>
                 <td className="num p-1 text-center font-semibold">{fmt(lineAmount(Number(i.quantity), Number(i.rate_per_1000), unitOf(i.quality_id)))}</td>
                 {edit && <td className="p-1"><ConfirmButton size="sm" variant="outline" disabled={items.length === 1} onConfirm={() => update("sale_items", i.id, { deleted_at: new Date().toISOString() })}>×</ConfirmButton></td>}
@@ -184,13 +184,14 @@ export default function InvoicePage() {
   );
 }
 
-function EditNum({ value, onSave, allowZero }: { value: number; onSave: (v: number) => Promise<boolean> | void; allowZero?: boolean }) {
+function EditNum({ value, onSave, allowZero, unit }: { value: number; onSave: (v: number) => Promise<boolean> | void; allowZero?: boolean; unit?: string }) {
   const [v, setV] = useState(String(value));
+  const load = isLoad(unit);
   return (
-    <input className="num h-10 w-28 rounded border bg-background text-center" inputMode="numeric" value={v}
-      onChange={(e) => setV(e.target.value)}
+    <input className="num h-10 w-28 rounded border bg-background text-center" inputMode={load ? "decimal" : "numeric"} value={v}
+      onChange={(e) => setV(load ? normalizeDecimal(e.target.value) : e.target.value)}
       onBlur={() => {
-        const n = parseWhole(v);
+        const n = unit ? parseQty(v, unit) : parseWhole(v);
         if (n == null || n < 0 || (!allowZero && n === 0)) { setV(String(value)); return; }
         if (n !== value && window.confirm(`${fmt(value)} → ${fmt(n)} ?`)) onSave(n);
         else setV(String(value));
@@ -205,7 +206,7 @@ function AddLine({ saleId, onDone }: { saleId: string; onDone: () => void }) {
   const [l, setL] = useState({ quality: "", qty: "", rate: "" });
   const byLoad = (roray.data ?? []).some((q) => q.id === l.quality);
   async function add() {
-    const qty = parseWhole(l.qty), rate = parseWhole(l.rate);
+    const qty = parseQty(l.qty, byLoad ? "load" : "thousand"), rate = parseWhole(l.rate);
     if (!l.quality || !qty || !rate) return void toast.error(t("incompleteLine"));
     const { error } = await supabase.from("sale_items").insert({ sale_id: saleId, quality_id: l.quality, quantity: qty, rate_per_1000: rate, created_by: await myId() });
     if (error) return void toast.error(error.message);
@@ -218,7 +219,7 @@ function AddLine({ saleId, onDone }: { saleId: string; onDone: () => void }) {
         <option value="">{t("quality")}</option>
         <TypeOptions types={types.data ?? []} roray={roray.data ?? []} />
       </Select>
-      <NumInput className="w-32" value={l.qty} onChange={(v) => setL({ ...l, qty: v })} placeholder={byLoad ? t("loads") : t("bricks")} />
+      <NumInput className="w-32" decimal={byLoad} value={l.qty} onChange={(v) => setL({ ...l, qty: v })} placeholder={byLoad ? t("loadsHint") : t("bricks")} />
       <NumInput className="w-28" value={l.rate} onChange={(v) => setL({ ...l, rate: v })} placeholder={byLoad ? t("perLoad") : t("rate")} />
       <ConfirmButton onConfirm={add} disabled={!l.quality || !l.qty || !l.rate}>+ {t("addLine")}</ConfirmButton>
     </div>

@@ -215,12 +215,25 @@ export type InvoiceTotal = { gross: number; discount: number; delivery: number; 
 
 export const isLoad = (unit: string | null | undefined) => unit === "load";
 
-/** One sale line's amount. Bricks: qty × rate / 1000 rounded half-up; roray: loads × rate per load. Mirrors SQL line_amount(). */
+/** Loads in hundredths (0.5 load → 50), or null when the number has more than two decimals. */
+export function loadHundredths(loads: number): number | null {
+  const c = Math.round(loads * 100);
+  return Math.abs(c - loads * 100) < 1e-6 ? c : null;
+}
+/** A valid quantity for this unit: whole bricks, or roray loads with up to two decimals (0.5, 1.25). */
+export function validQuantity(quantity: number, unit?: string | null): boolean {
+  if (!(quantity > 0)) return false;
+  return isLoad(unit) ? loadHundredths(quantity) != null : Number.isInteger(quantity);
+}
+
+/** One sale line's amount. Bricks: qty × rate / 1000 rounded half-up; roray: loads (half loads allowed) × rate per load,
+ *  rounded half-up to the rupee. Integer math in hundredths of a load. Mirrors SQL line_amount(). */
 export function lineAmount(quantity: number, rate: number, unit?: string | null): number {
   if (!isLoad(unit)) return amountFor(quantity, rate);
-  if (!Number.isInteger(quantity) || !Number.isInteger(rate)) throw new Error("count and rate must be integers");
+  const c = loadHundredths(quantity);
+  if (c == null || !Number.isInteger(rate)) throw new Error("loads can have at most two decimals; rate must be whole rupees");
   if (quantity < 0 || rate < 0) throw new Error("negative values not allowed");
-  return quantity * rate;
+  return Math.floor((c * rate + 50) / 100);
 }
 
 /** total = Σ(line amounts, each rounded half-up) − discount + delivery. Mirrors SQL view public.sale_totals. */
@@ -232,11 +245,12 @@ export function invoiceTotal(lines: SaleLine[], discount = 0, delivery = 0): Inv
   let bricks = 0;
   let loads = 0;
   for (const l of lines) {
-    if (!Number.isInteger(l.quantity) || l.quantity <= 0) throw new Error("quantity must be a positive whole number");
+    if (!validQuantity(l.quantity, l.unit)) throw new Error(isLoad(l.unit) ? "loads must be more than 0, with at most two decimals" : "quantity must be a positive whole number");
     gross += lineAmount(l.quantity, l.rate_per_1000, l.unit);
-    if (isLoad(l.unit)) loads += l.quantity;
+    if (isLoad(l.unit)) loads += loadHundredths(l.quantity)!;
     else bricks += l.quantity;
   }
+  loads /= 100;
   const total = gross - discount + delivery;
   if (total < 0) throw new Error("discount is larger than the invoice");
   return { gross, discount, delivery, total, bricks, loads };
@@ -440,6 +454,24 @@ export function normalizeDigits(raw: string, allowNegative = false): string {
   const neg = allowNegative && ascii.trim().startsWith("-");
   const digits = ascii.replace(/\D/g, "");
   return neg ? `-${digits}` : digits;
+}
+/** Keep digits and one decimal point (also the Urdu ٫ separator) — for roray loads such as 0.5. */
+export function normalizeDecimal(raw: string): string {
+  const ascii = raw.replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0)).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660)).replace(/[٫]/g, ".");
+  const [whole = "", ...rest] = ascii.replace(/[^\d.]/g, "").split(".");
+  return rest.length ? `${whole}.${rest.join("")}` : whole;
+}
+/** Parse roray loads (up to two decimals: 0.5, 1.25); null for blank / invalid / more decimals. */
+export function parseLoads(raw: string): number | null {
+  const s = normalizeDecimal(raw);
+  if (s === "" || s === ".") return null;
+  const n = Number(s.startsWith(".") ? `0${s}` : s);
+  return Number.isFinite(n) && loadHundredths(n) != null ? n : null;
+}
+/** Parse a sale quantity: roray loads may be decimal, bricks are whole. */
+export function parseQty(raw: string, unit?: string | null): number | null {
+  if (isLoad(unit)) return parseLoads(raw);
+  return /[.٫]/.test(raw) ? null : parseWhole(raw); // bricks are whole: "3000.5" is not read as 30005
 }
 /** Parse a whole number; returns null for blank / invalid. */
 export function parseWhole(raw: string, allowNegative = false): number | null {
